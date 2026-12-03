@@ -1875,7 +1875,12 @@
         return;
       }
       if (e.code === 'Digit2') {
-        showToast('BOSS · FASE B', '#ffd479');
+        asteroids.length = 0;
+        if (boss) {
+          boss = null;
+        } else {
+          spawnBoss();
+        }
         return;
       }
       if (e.code === 'Digit3') {

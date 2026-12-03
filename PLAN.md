@@ -248,7 +248,7 @@ Objetivo: que las oleadas se sientan distintas sin añadir menús ni sistemas de
 | Fecha | Fase | Paso | Notas |
 |---|---|---|---|
 | 2026-12-02 | A | A1–A8 | Completada: OVNI, 4 power-ups, HUD, modo `#dev` y README. Verificado en Chrome headless sin errores. |
-| — | B | — | Pendiente |
+| 2026-12-02 | B | B1 | Completada: Detección de oleada múltiplo de 5, invocación de jefe (`spawnBoss`), ajuste de condición de fin de oleada y atajo dev (`2`). |
 | — | C | — | Pendiente |
 
 ## Ideas aparcadas (no implementar aún)
