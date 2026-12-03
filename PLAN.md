@@ -3,7 +3,7 @@
 Documento de trabajo. Cada paso está pensado para hacerse y probarse por separado.
 Marcar la casilla al terminar y anotar cualquier desviación del plan.
 
-- **Estado:** Fase A pendiente
+- **Estado:** Fase A completada · Fase B pendiente
 - **Última actualización:** 2026-12-02
 - **Restricciones vigentes:** vanilla JS, sin dependencias, sin build, canvas 800×600, un solo `game.js` (IIFE), funciona desde `file://`.
 
@@ -45,76 +45,76 @@ No toca el jefe ni los peligros ambientales.
 
 ## A1. Infraestructura de estado y configuración
 
-- [ ] Añadir constantes `UFO`, `POWERUP_LASER`, `POWERUP_SLOW`, `POWERUP_MAGNET`, `POWERUP_BOMB` (o entradas en `POWERUP`).
-- [ ] Añadir arrays `ufos = []` y `enemyBullets = []`.
-- [ ] Resetear ambos en `initMenu()` y `startGame()`.
-- [ ] Ampliar `ship.buffs` en `spawnShip()` con `laser`, `slow`, `magnet`.
-- [ ] Resetear los buffs nuevos en `killShip()`.
-- [ ] Dejar el HUD preparado para listar más buffs (sin dibujarlos aún).
+- [x] Añadir constantes `UFO`, `POWERUP_LASER`, `POWERUP_SLOW`, `POWERUP_MAGNET`, `POWERUP_BOMB` (o entradas en `POWERUP`).
+- [x] Añadir arrays `ufos = []` y `enemyBullets = []`.
+- [x] Resetear ambos en `initMenu()` y `startGame()`.
+- [x] Ampliar `ship.buffs` en `spawnShip()` con `laser`, `slow`, `magnet`.
+- [x] Resetear los buffs nuevos en `killShip()`.
+- [x] Dejar el HUD preparado para listar más buffs (sin dibujarlos aún).
 
 **Criterio:** el juego arranca y se juega exactamente igual que antes; sin errores en consola.
 
 ## A2. Power-up: láser perforante
 
-- [ ] Al recoger `laser`, activar `ship.buffs.laser = BUFF_TIME` y mostrar toast.
-- [ ] En `shoot()`, añadir `pierce: 3` a la bala si el buff está activo.
-- [ ] En `collide()`, si la bala tiene `pierce > 0`, decrementarla y no borrarla; evitar el `break` actual y no golpear dos veces el mismo asteroide.
-- [ ] Dibujar la bala como trazo alargado/brillante cuando lleva `pierce`.
-- [ ] Añadir icono en `strokePowerupGlyph()` y timer en el HUD.
+- [x] Al recoger `laser`, activar `ship.buffs.laser = BUFF_TIME` y mostrar toast.
+- [x] En `shoot()`, añadir `pierce: 3` a la bala si el buff está activo.
+- [x] En `collide()`, si la bala tiene `pierce > 0`, decrementarla y no borrarla; evitar el `break` actual y no golpear dos veces el mismo asteroide.
+- [x] Dibujar la bala como trazo alargado/brillante cuando lleva `pierce`.
+- [x] Añadir icono en `strokePowerupGlyph()` y timer en el HUD.
 
 **Criterio:** una bala atraviesa hasta 3 asteroides; al expirar el buff, el disparo vuelve a la normalidad.
 
 ## A3. Power-up: tiempo bala
 
-- [ ] Calcular `worldDt = dt * (ship.buffs.slow > 0 ? 0.4 : 1)` en `update()`.
-- [ ] Pasar `worldDt` a `updateAsteroids`, `updateUfos` y `updateEnemyBullets` (no a la nave, partículas ni timers).
-- [ ] Tinte azulado suave en pantalla mientras dura.
-- [ ] Icono de reloj y timer en el HUD.
+- [x] Calcular `worldDt = dt * (ship.buffs.slow > 0 ? 0.4 : 1)` en `update()`.
+- [x] Pasar `worldDt` a `updateAsteroids`, `updateUfos` y `updateEnemyBullets` (no a la nave, partículas ni timers).
+- [x] Tinte azulado suave en pantalla mientras dura.
+- [x] Icono de reloj y timer en el HUD.
 
 **Criterio:** durante 6 s las rocas y las balas enemigas van al 40 %; la nave mantiene su velocidad y el buff expira solo.
 
 ## A4. Power-up: imán
 
-- [ ] En `updatePowerups(dt)`, atraer cápsulas dentro de 170 px hacia la nave.
-- [ ] Añadir icono de herradura y timer en el HUD.
+- [x] En `updatePowerups(dt)`, atraer cápsulas dentro de 170 px hacia la nave.
+- [x] Añadir icono de herradura y timer en el HUD.
 
 **Criterio:** las cápsulas cercanas se acercan de forma visible; fuera de rango no se mueven.
 
 ## A5. Power-up: bomba
 
-- [ ] Al recogerla, ejecutar `detonateBomb()`: destruir todos los asteroides en pantalla sin generar fragmentos y puntuar al 50 %.
-- [ ] Efecto de anillo expansivo + flash + screen shake.
-- [ ] Dejar un hook `damageBoss(15)` para la Fase B (en A no existe el jefe; comentario `// TODO Fase B`).
-- [ ] Peso bajo en `POWERUP` para que sea rara.
+- [x] Al recogerla, ejecutar `detonateBomb()`: destruir todos los asteroides en pantalla sin generar fragmentos y puntuar al 50 %.
+- [x] Efecto de anillo expansivo + flash + screen shake.
+- [x] Dejar un hook `damageBoss(15)` para la Fase B (en A no existe el jefe; comentario `// TODO Fase B`).
+- [x] Peso bajo en `POWERUP` para que sea rara.
 
 **Criterio:** la bomba limpia la pantalla al instante y la oleada avanza; no rompe el combo ni genera hijos.
 
 ## A6. OVNI: lógica
 
-- [ ] Temporizador de aparición desde la oleada 2: 14 s inicial, −0,8 s por oleada, mínimo 7 s, máximo 1 activo.
-- [ ] Entrada por un borde, cruce con deriva vertical suave y salida sin wrap.
-- [ ] Disparo dirigido a la nave cada 1,8 s con ±0,1 rad de imprecisión hacia `enemyBullets`.
-- [ ] Colisiones: bala de jugador ↔ OVNI (2 impactos), OVNI ↔ nave, bala enemiga ↔ nave (respeta escudo e invulnerabilidad).
-- [ ] Al morir: 300 × combo, explosión, sonido y 1 cápsula garantizada.
-- [ ] Las balas enemigas no destruyen asteroides.
+- [x] Temporizador de aparición desde la oleada 2: 14 s inicial, −0,8 s por oleada, mínimo 7 s, máximo 1 activo.
+- [x] Entrada por un borde, cruce con deriva vertical suave y salida sin wrap.
+- [x] Disparo dirigido a la nave cada 1,8 s con ±0,1 rad de imprecisión hacia `enemyBullets`.
+- [x] Colisiones: bala de jugador ↔ OVNI (2 impactos), OVNI ↔ nave, bala enemiga ↔ nave (respeta escudo e invulnerabilidad).
+- [x] Al morir: 300 × combo, explosión, sonido y 1 cápsula garantizada.
+- [x] Las balas enemigas no destruyen asteroides.
 
 **Criterio:** el OVNI aparece, dispara, puede matarte, se le puede destruir y desaparece al salir de pantalla sin bloquear el fin de oleada.
 
 ## A7. OVNI: presentación
 
-- [ ] `drawUfos()` y `drawEnemyBullets()` con estilo coherente (líneas neón, glow suave).
-- [ ] Aviso "HOSTILE SIGNAL" + sirena 0,6 s antes de entrar.
-- [ ] Sonidos nuevos en el módulo `Sound`: aviso, disparo enemigo, explosión del OVNI.
-- [ ] Estela tenue del OVNI.
+- [x] `drawUfos()` y `drawEnemyBullets()` con estilo coherente (líneas neón, glow suave).
+- [x] Aviso "HOSTILE SIGNAL" + sirena 0,6 s antes de entrar.
+- [x] Sonidos nuevos en el módulo `Sound`: aviso, disparo enemigo, explosión del OVNI.
+- [x] Estela tenue del OVNI.
 
 **Criterio:** se entiende de dónde viene la amenaza y se distingue visualmente de las balas del jugador.
 
 ## A8. Cierre de la Fase A
 
-- [ ] Modo `#dev`: con `location.hash === '#dev'`, atajos `1` OVNI, `2` jefe, `3` agujero negro, `4` cápsula aleatoria, `5` saltar oleada.
-- [ ] Actualizar `README.md`: tabla de power-ups y controles nuevos.
-- [ ] Prueba completa: partida nueva, pausa, reinicio, `file://`, 60 s de juego sin errores.
-- [ ] Revisar que no haya archivos nuevos de build/dependencias.
+- [x] Modo `#dev`: con `location.hash === '#dev'`, atajos `1` OVNI, `2` jefe, `3` agujero negro, `4` cápsula aleatoria, `5` saltar oleada. (`2` y `3` muestran un aviso hasta que existan en las fases B y C.)
+- [x] Actualizar `README.md`: tabla de power-ups y controles nuevos.
+- [x] Prueba completa: partida nueva, pausa, reinicio, `file://`, 60 s de juego sin errores.
+- [x] Revisar que no haya archivos nuevos de build/dependencias.
 
 **Definición de terminado:** las 4 cápsulas y el OVNI funcionan juntos, el HUD no se solapa y el juego sigue siendo jugable a 800×600.
 
@@ -247,7 +247,7 @@ Objetivo: que las oleadas se sientan distintas sin añadir menús ni sistemas de
 
 | Fecha | Fase | Paso | Notas |
 |---|---|---|---|
-| — | A | — | Pendiente |
+| 2026-12-02 | A | A1–A8 | Completada: OVNI, 4 power-ups, HUD, modo `#dev` y README. Verificado en Chrome headless sin errores. |
 | — | B | — | Pendiente |
 | — | C | — | Pendiente |
 

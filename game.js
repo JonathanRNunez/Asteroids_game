@@ -21,22 +21,49 @@
   };
 
   const POWERUP = {
-    shield: { color: '#6fd3ff', label: 'SHIELD', weight: 30 },
-    triple: { color: '#c08cff', label: 'TRIPLE SHOT', weight: 30 },
-    rapid: { color: '#ffc45c', label: 'RAPID FIRE', weight: 30 },
-    life: { color: '#7dffa8', label: 'EXTRA LIFE', weight: 10 },
+    shield: { color: '#6fd3ff', label: 'SHIELD', weight: 26 },
+    triple: { color: '#c08cff', label: 'TRIPLE SHOT', weight: 24 },
+    rapid: { color: '#ffc45c', label: 'RAPID FIRE', weight: 24 },
+    laser: { color: '#8cf7ff', label: 'LASER', weight: 14 },
+    slow: { color: '#7fa8ff', label: 'SLOW TIME', weight: 12 },
+    magnet: { color: '#ff8fd4', label: 'MAGNET', weight: 12 },
+    bomb: { color: '#ff9a5c', label: 'BOMB', weight: 6 },
+    life: { color: '#7dffa8', label: 'EXTRA LIFE', weight: 8 },
   };
 
   const POWERUP_RADIUS = 12;
   const POWERUP_LIFE = 12;
   const BUFF_TIME = 10;
+  const LASER_TIME = 8;
+  const SLOW_TIME = 6;
+  const MAGNET_TIME = 10;
   const DROP_CHANCE = 0.1;
   const DROP_PITY = 18;
   const DROP_GAP = 4;
 
+  const SLOW_SCALE = 0.4;
+  const MAGNET_RANGE = 170;
+  const MAGNET_PULL = 260;
+  const BOMB_RING_SPEED = 900;
+  const LASER_PIERCE = 3;
+
   const COMBO_WINDOW = 3;
   const COMBO_STEP = 4;
   const COMBO_MAX = 5;
+
+  const UFO = {
+    radius: 15,
+    hp: 2,
+    speed: 95,
+    score: 300,
+    fireEvery: 1.8,
+    bulletSpeed: 280,
+    bulletLife: 2.2,
+    spawnFromWave: 2,
+    spawnFirst: 14,
+    spawnStep: 0.8,
+    spawnMin: 7,
+  };
 
   const ASTEROID = {
     3: {
@@ -236,6 +263,23 @@
         blip(300, 90, 0.25, 'sawtooth', 0.08);
         burst(0.25, 0.12, 900, 90);
       },
+      ufoWarning() {
+        blip(320, 920, 0.35, 'sawtooth', 0.05);
+      },
+      ufoHit() {
+        blip(720, 480, 0.06, 'square', 0.04);
+      },
+      ufoExplode() {
+        burst(0.5, 0.16, 1500, 80);
+        blip(240, 55, 0.35, 'sawtooth', 0.07);
+      },
+      enemyShot() {
+        blip(420, 140, 0.12, 'square', 0.045);
+      },
+      bomb() {
+        blip(180, 40, 0.45, 'sawtooth', 0.09);
+        burst(0.55, 0.15, 1400, 60);
+      },
       comboUp(level) {
         const base = 500 + level * 60;
         blip(base, base * 1.5, 0.09, 'square', 0.045);
@@ -257,6 +301,10 @@
   let asteroids = [];
   let particles = [];
   let powerups = [];
+  let ufos = [];
+  let enemyBullets = [];
+  let bombRings = [];
+  let ufoTimer = 0;
   let killsSinceDrop = 0;
   let dropCooldown = 0;
   let score = 0;
@@ -271,6 +319,7 @@
   let enterLock = 0;
   let time = 0;
   let newBest = false;
+  const DEV = window.location.hash === '#dev';
 
   const combo = { streak: 0, timer: 0 };
   const toast = { text: '', color: '#fff', life: 0, maxLife: 1.2 };
@@ -337,7 +386,7 @@
       invuln: SHIP.invuln,
       thrusting: false,
       shield: false,
-      buffs: { triple: 0, rapid: 0 },
+      buffs: { triple: 0, rapid: 0, laser: 0, slow: 0, magnet: 0 },
     };
   }
 
@@ -410,6 +459,7 @@
     let total = 0;
     for (const type of Object.keys(POWERUP)) {
       if (type === 'life' && lives >= 5) continue;
+      if (type === 'bomb' && asteroids.length === 0) continue;
       const weight = POWERUP[type].weight;
       entries.push([type, weight]);
       total += weight;
@@ -463,6 +513,14 @@
       ship.buffs.triple = BUFF_TIME;
     } else if (p.type === 'rapid') {
       ship.buffs.rapid = BUFF_TIME;
+    } else if (p.type === 'laser') {
+      ship.buffs.laser = LASER_TIME;
+    } else if (p.type === 'slow') {
+      ship.buffs.slow = SLOW_TIME;
+    } else if (p.type === 'magnet') {
+      ship.buffs.magnet = MAGNET_TIME;
+    } else if (p.type === 'bomb') {
+      detonateBomb();
     } else if (p.type === 'life') {
       lives = Math.min(5, lives + 1);
     }
@@ -490,8 +548,24 @@
   }
 
   function updatePowerups(dt) {
+    const magnet = ship && ship.alive && ship.buffs.magnet > 0;
     for (let i = powerups.length - 1; i >= 0; i--) {
       const p = powerups[i];
+
+      if (magnet) {
+        const dx = wrapDelta(ship.x - p.x, W);
+        const dy = wrapDelta(ship.y - p.y, H);
+        const dist = Math.hypot(dx, dy);
+        if (dist > 2 && dist < MAGNET_RANGE) {
+          const pull = MAGNET_PULL * (1 - dist / MAGNET_RANGE);
+          p.vx += (dx / dist) * pull * dt;
+          p.vy += (dy / dist) * pull * dt;
+          const drag = Math.exp(-1.8 * dt);
+          p.vx *= drag;
+          p.vy *= drag;
+        }
+      }
+
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.angle += p.spin * dt;
@@ -501,6 +575,145 @@
     }
   }
 
+  // ------------------------------------------------------------- bomb / ufos
+  function detonateBomb() {
+    bombRings.push({ x: ship.x, y: ship.y, r: 8, life: 0.55, maxLife: 0.55 });
+    for (let i = asteroids.length - 1; i >= 0; i--) {
+      const a = asteroids[i];
+      score += Math.round(ASTEROID[a.size].score * 0.5);
+      explode(a.x, a.y, a.r, false, ASTEROID[a.size].stroke);
+      asteroids.splice(i, 1);
+    }
+    enemyBullets.length = 0;
+    // TODO Fase B: if (boss) damageBoss(15);
+    shake = Math.max(shake, 10);
+    Sound.bomb();
+  }
+
+  function updateBombRings(dt) {
+    for (let i = bombRings.length - 1; i >= 0; i--) {
+      const ring = bombRings[i];
+      ring.r += BOMB_RING_SPEED * dt;
+      ring.life -= dt;
+      if (ring.life <= 0) bombRings.splice(i, 1);
+    }
+  }
+
+  function resetUfoTimer() {
+    if (wave < UFO.spawnFromWave) {
+      ufoTimer = Infinity;
+      return;
+    }
+    ufoTimer = Math.max(
+      UFO.spawnMin,
+      UFO.spawnFirst - (wave - UFO.spawnFromWave) * UFO.spawnStep
+    );
+  }
+
+  function ufoCooldown() {
+    ufoTimer = Math.max(ufoTimer, 1.5);
+  }
+
+  function spawnUfo() {
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const baseY = rand(100, H - 100);
+    ufos.push({
+      x: dir === 1 ? -30 : W + 30,
+      y: baseY,
+      baseY,
+      vx: dir * UFO.speed,
+      age: 0,
+      phase: rand(0, TAU),
+      amp: rand(15, 45),
+      r: UFO.radius,
+      hp: UFO.hp,
+      fire: 1.2,
+      flash: 0,
+      trail: 0,
+    });
+    showToast('HOSTILE SIGNAL', '#ff8f7a');
+    Sound.ufoWarning();
+  }
+
+  function updateUfos(dt, worldDt) {
+    if (wave >= UFO.spawnFromWave && ship.alive) {
+      ufoTimer -= dt;
+      if (ufoTimer <= 0 && ufos.length === 0) spawnUfo();
+    }
+
+    for (let i = ufos.length - 1; i >= 0; i--) {
+      const u = ufos[i];
+      u.age += worldDt;
+      u.x += u.vx * worldDt;
+      u.y = u.baseY + Math.sin(u.age * 1.5 + u.phase) * u.amp;
+      if (u.flash > 0) u.flash -= dt;
+
+      u.trail -= worldDt;
+      if (u.trail <= 0) {
+        u.trail = 0.08;
+        particles.push({
+          x: u.x - Math.sign(u.vx) * u.r,
+          y: u.y,
+          vx: -u.vx * 0.12 + rand(-12, 12),
+          vy: rand(-12, 12),
+          life: rand(0.18, 0.32),
+          maxLife: 0.32,
+          size: rand(1, 2),
+          color: '#ff8f7a',
+        });
+      }
+
+      if ((u.vx > 0 && u.x > W + 50) || (u.vx < 0 && u.x < -50)) {
+        ufos.splice(i, 1);
+        ufoCooldown();
+        continue;
+      }
+
+      u.fire -= worldDt;
+      if (u.fire <= 0 && ship.alive && u.x > 0 && u.x < W) {
+        u.fire = UFO.fireEvery * rand(0.85, 1.15);
+        const dx = wrapDelta(ship.x - u.x, W);
+        const dy = wrapDelta(ship.y - u.y, H);
+        const aim = Math.atan2(dy, dx) + rand(-0.1, 0.1);
+        enemyBullets.push({
+          x: u.x,
+          y: u.y,
+          vx: Math.cos(aim) * UFO.bulletSpeed,
+          vy: Math.sin(aim) * UFO.bulletSpeed,
+          life: UFO.bulletLife,
+        });
+        Sound.enemyShot();
+      }
+    }
+  }
+
+  function updateEnemyBullets(dt) {
+    for (let i = enemyBullets.length - 1; i >= 0; i--) {
+      const b = enemyBullets[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.life -= dt;
+      wrap(b, 3);
+      if (b.life <= 0) enemyBullets.splice(i, 1);
+    }
+  }
+
+  function destroyUfo(index, withScore) {
+    const u = ufos[index];
+    ufos.splice(index, 1);
+    explode(u.x, u.y, u.r + 8, true, '#ff8f7a');
+    Sound.ufoExplode();
+    shake = Math.min(10, shake + 4);
+    if (withScore) {
+      score += UFO.score * comboMultiplier();
+      addCombo();
+      spawnPowerup(u.x, u.y);
+      killsSinceDrop = 0;
+      dropCooldown = DROP_GAP;
+    }
+    ufoCooldown();
+  }
+
   // --------------------------------------------------------------- game flow
   function initMenu() {
     state = 'menu';
@@ -508,6 +721,10 @@
     particles = [];
     asteroids = [];
     powerups = [];
+    ufos = [];
+    enemyBullets = [];
+    bombRings = [];
+    ufoTimer = 0;
     killsSinceDrop = 0;
     dropCooldown = 0;
     breakCombo();
@@ -527,6 +744,10 @@
     particles = [];
     asteroids = [];
     powerups = [];
+    ufos = [];
+    enemyBullets = [];
+    bombRings = [];
+    ufoTimer = 0;
     killsSinceDrop = 0;
     dropCooldown = 0;
     breakCombo();
@@ -554,6 +775,7 @@
       } while (Math.hypot(x - W / 2, y - H / 2) < 180 && ++guard < 40);
       asteroids.push(makeAsteroid(x, y, 3));
     }
+    resetUfoTimer();
     Sound.wave();
   }
 
@@ -580,6 +802,7 @@
     const noseX = ship.x + Math.cos(ship.angle) * 16;
     const noseY = ship.y + Math.sin(ship.angle) * 16;
     const spread = ship.buffs.triple > 0 ? [-0.21, 0, 0.21] : [0];
+    const pierce = ship.buffs.laser > 0 ? LASER_PIERCE : 0;
 
     for (const offset of spread) {
       if (bullets.length >= maxBullets) break;
@@ -592,6 +815,7 @@
         vx: cos * SHIP.bulletSpeed + ship.vx * 0.25,
         vy: sin * SHIP.bulletSpeed + ship.vy * 0.25,
         life: SHIP.bulletLife,
+        pierce,
       });
     }
 
@@ -638,6 +862,9 @@
     ship.shield = false;
     ship.buffs.triple = 0;
     ship.buffs.rapid = 0;
+    ship.buffs.laser = 0;
+    ship.buffs.slow = 0;
+    ship.buffs.magnet = 0;
     breakCombo();
     explode(ship.x, ship.y, 16, true);
     shake = 9;
@@ -758,8 +985,47 @@
       for (let j = bullets.length - 1; j >= 0; j--) {
         const b = bullets[j];
         if (hit(b.x, b.y, 2, a.x, a.y, a.r)) {
-          bullets.splice(j, 1);
+          if (b.pierce > 0) {
+            b.pierce--;
+            if (b.pierce === 0) bullets.splice(j, 1);
+          } else {
+            bullets.splice(j, 1);
+          }
           destroyAsteroid(i);
+          break;
+        }
+      }
+    }
+
+    for (let k = ufos.length - 1; k >= 0; k--) {
+      const u = ufos[k];
+
+      if (ship.alive && ship.invuln <= 0 && hit(ship.x, ship.y, SHIP.radius, u.x, u.y, u.r)) {
+        if (ship.shield) {
+          ship.shield = false;
+          ship.invuln = 1.2;
+          explode(ship.x, ship.y, 12, false, POWERUP.shield.color);
+          Sound.shieldBreak();
+          shake = 6;
+        } else {
+          killShip();
+        }
+        destroyUfo(k, false);
+        continue;
+      }
+
+      for (let j = bullets.length - 1; j >= 0; j--) {
+        const b = bullets[j];
+        if (hit(b.x, b.y, 2, u.x, u.y, u.r)) {
+          bullets.splice(j, 1);
+          u.hp--;
+          u.flash = 0.12;
+          if (u.hp <= 0) {
+            destroyUfo(k, true);
+          } else {
+            explode(u.x, u.y, 8, false, '#ff8f7a');
+            Sound.ufoHit();
+          }
           break;
         }
       }
@@ -772,6 +1038,22 @@
         collectPowerup(p);
       }
     }
+
+    for (let i = enemyBullets.length - 1; i >= 0; i--) {
+      const b = enemyBullets[i];
+      if (ship.alive && ship.invuln <= 0 && hit(ship.x, ship.y, SHIP.radius - 1, b.x, b.y, 3)) {
+        enemyBullets.splice(i, 1);
+        if (ship.shield) {
+          ship.shield = false;
+          ship.invuln = 1.2;
+          explode(ship.x, ship.y, 12, false, POWERUP.shield.color);
+          Sound.shieldBreak();
+          shake = 6;
+        } else {
+          killShip();
+        }
+      }
+    }
   }
 
   function update(dt) {
@@ -781,6 +1063,7 @@
     if (state === 'paused') return;
 
     updateParticles(dt);
+    updateBombRings(dt);
 
     if (state === 'menu') {
       updateAsteroids(dt);
@@ -794,9 +1077,12 @@
     }
 
     // playing
+    const worldDt = ship.buffs.slow > 0 ? dt * SLOW_SCALE : dt;
     updateShip(dt);
     updateBullets(dt);
-    updateAsteroids(dt);
+    updateAsteroids(worldDt);
+    updateUfos(dt, worldDt);
+    updateEnemyBullets(worldDt);
     updatePowerups(dt);
     collide();
 
@@ -806,6 +1092,9 @@
 
     if (ship.buffs.triple > 0) ship.buffs.triple = Math.max(0, ship.buffs.triple - dt);
     if (ship.buffs.rapid > 0) ship.buffs.rapid = Math.max(0, ship.buffs.rapid - dt);
+    if (ship.buffs.laser > 0) ship.buffs.laser = Math.max(0, ship.buffs.laser - dt);
+    if (ship.buffs.slow > 0) ship.buffs.slow = Math.max(0, ship.buffs.slow - dt);
+    if (ship.buffs.magnet > 0) ship.buffs.magnet = Math.max(0, ship.buffs.magnet - dt);
 
     if (combo.timer > 0) {
       combo.timer -= dt;
@@ -885,6 +1174,91 @@
     }
   }
 
+  function drawUfos() {
+    for (const u of ufos) {
+      around(u.x, u.y, u.r + 10, (x, y) => {
+        ctx.save();
+        ctx.translate(x, y);
+        const color = u.flash > 0 ? '#ffffff' : '#ff8f7a';
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.18 + 0.06 * Math.sin(time * 6);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, u.r + 6, (u.r + 6) * 0.45, 0, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-u.r, 0);
+        ctx.lineTo(-u.r * 0.55, -u.r * 0.42);
+        ctx.lineTo(u.r * 0.55, -u.r * 0.42);
+        ctx.lineTo(u.r, 0);
+        ctx.lineTo(u.r * 0.55, u.r * 0.42);
+        ctx.lineTo(-u.r * 0.55, u.r * 0.42);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(46, 16, 22, 0.75)';
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, -u.r * 0.42, u.r * 0.42, Math.PI, 0);
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.arc(i * u.r * 0.45, u.r * 0.12, 1.4, 0, TAU);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      });
+    }
+  }
+
+  function drawEnemyBullets() {
+    if (!enemyBullets.length) return;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of enemyBullets) {
+      around(b.x, b.y, 6, (x, y) => {
+        ctx.fillStyle = 'rgba(255, 90, 90, 0.28)';
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#ffd0c4';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.2, 0, TAU);
+        ctx.fill();
+      });
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function drawBombRings() {
+    if (!bombRings.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const ring of bombRings) {
+      const alpha = clamp(ring.life / ring.maxLife, 0, 1);
+      ctx.globalAlpha = alpha * 0.8;
+      ctx.strokeStyle = '#ffb35c';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = alpha * 0.25;
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r * 0.92, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function strokePowerupGlyph(type) {
     ctx.beginPath();
     if (type === 'shield') {
@@ -901,6 +1275,27 @@
       ctx.moveTo(0.5, -4.5);
       ctx.lineTo(5, 0);
       ctx.lineTo(0.5, 4.5);
+    } else if (type === 'laser') {
+      for (let i = -1; i <= 1; i++) {
+        ctx.moveTo(-4.5, i * 3.2);
+        ctx.lineTo(4.5, i * 3.2);
+      }
+    } else if (type === 'slow') {
+      ctx.arc(0, 0, 4.5, 0, TAU);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -3);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(2.6, 1.2);
+    } else if (type === 'magnet') {
+      ctx.arc(0, 1, 4.2, Math.PI, 0);
+      ctx.moveTo(-4.2, 1);
+      ctx.lineTo(-4.2, 4);
+      ctx.moveTo(4.2, 1);
+      ctx.lineTo(4.2, 4);
+    } else if (type === 'bomb') {
+      ctx.arc(0, 1, 4, 0, TAU);
+      ctx.moveTo(2.6, -2.4);
+      ctx.lineTo(4.6, -4.4);
     } else {
       ctx.moveTo(-4, 0);
       ctx.lineTo(4, 0);
@@ -960,6 +1355,27 @@
     if (!bullets.length) return;
     ctx.globalCompositeOperation = 'lighter';
     for (const b of bullets) {
+      if (b.pierce > 0) {
+        const ang = Math.atan2(b.vy, b.vx);
+        const len = 16;
+        const cx = Math.cos(ang);
+        const cy = Math.sin(ang);
+        around(b.x, b.y, len, (x, y) => {
+          ctx.strokeStyle = 'rgba(140, 247, 255, 0.35)';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(x - cx * len, y - cy * len);
+          ctx.lineTo(x + cx * len, y + cy * len);
+          ctx.stroke();
+          ctx.strokeStyle = '#eaffff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x - cx * len, y - cy * len);
+          ctx.lineTo(x + cx * len, y + cy * len);
+          ctx.stroke();
+        });
+        continue;
+      }
       around(b.x, b.y, 3, (x, y) => {
         ctx.fillStyle = 'rgba(160, 215, 255, 0.3)';
         ctx.beginPath();
@@ -1091,7 +1507,7 @@
     }
 
     let buffX = 24;
-    for (const type of ['triple', 'rapid']) {
+    for (const type of ['triple', 'rapid', 'laser', 'slow', 'magnet']) {
       const remaining = ship.buffs[type];
       if (remaining <= 0) continue;
       const def = POWERUP[type];
@@ -1113,6 +1529,14 @@
       ctx.fillStyle = def.color;
       ctx.fillText(Math.ceil(remaining) + 's', buffX + 32, H - 29);
       buffX += 70;
+    }
+
+    if (DEV) {
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.font = '400 11px "Courier New", monospace';
+      ctx.fillStyle = 'rgba(255, 212, 121, 0.7)';
+      ctx.fillText('DEV', W - 24, H - 34);
     }
 
     if (Sound.isMuted()) {
@@ -1256,11 +1680,19 @@
     ctx.save();
     if (shake > 0.2) ctx.translate(rand(-shake, shake), rand(-shake, shake));
     drawParticles();
+    drawBombRings();
     drawAsteroids();
+    drawUfos();
     drawPowerups();
     drawBullets();
     if (ship && ship.alive) drawShip();
+    drawEnemyBullets();
     ctx.restore();
+
+    if (state === 'playing' && ship.buffs.slow > 0) {
+      ctx.fillStyle = 'rgba(80, 140, 255, 0.05)';
+      ctx.fillRect(0, 0, W, H);
+    }
 
     drawHud();
     drawOverlays(time);
@@ -1290,6 +1722,31 @@
     Sound.unlock();
     keys.add(e.code);
     if (e.repeat) return;
+
+    if (DEV && state === 'playing') {
+      if (e.code === 'Digit1') {
+        spawnUfo();
+        return;
+      }
+      if (e.code === 'Digit2') {
+        showToast('BOSS · FASE B', '#ffd479');
+        return;
+      }
+      if (e.code === 'Digit3') {
+        showToast('HAZARD · FASE C', '#ffd479');
+        return;
+      }
+      if (e.code === 'Digit4') {
+        spawnPowerup(ship.x, ship.y);
+        return;
+      }
+      if (e.code === 'Digit5') {
+        asteroids.length = 0;
+        waveDelay = 0;
+        return;
+      }
+    }
+
     if (e.code === 'Enter') handleEnter();
     else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
     else if (e.code === 'KeyM') Sound.toggleMute();
