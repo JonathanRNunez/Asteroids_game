@@ -65,6 +65,17 @@
     spawnMin: 7,
   };
 
+  const BOSS = {
+    radius: 46,
+    hpBase: 70,
+    hpStep: 20,
+    speed: 55,
+    score: 2000,
+    burstEvery: 3.5,
+    coreOpenTime: 2.5,
+    coreCycleTime: 7.0,
+  };
+
   const ASTEROID = {
     3: {
       radius: 38,
@@ -280,6 +291,20 @@
         blip(180, 40, 0.45, 'sawtooth', 0.09);
         burst(0.55, 0.15, 1400, 60);
       },
+      bossSpawn() {
+        blip(120, 260, 0.6, 'sawtooth', 0.12);
+        burst(0.8, 0.3, 1600, 90);
+      },
+      bossHit() {
+        blip(320, 180, 0.12, 'square', 0.05);
+      },
+      bossCore() {
+        blip(520, 880, 0.25, 'sine', 0.08);
+      },
+      bossDie() {
+        blip(150, 40, 0.8, 'sawtooth', 0.15);
+        burst(0.9, 0.4, 2000, 120);
+      },
       comboUp(level) {
         const base = 500 + level * 60;
         blip(base, base * 1.5, 0.09, 'square', 0.045);
@@ -303,6 +328,7 @@
   let powerups = [];
   let ufos = [];
   let enemyBullets = [];
+  let boss = null;
   let bombRings = [];
   let ufoTimer = 0;
   let killsSinceDrop = 0;
@@ -576,18 +602,131 @@
   }
 
   // ------------------------------------------------------------- bomb / ufos
-  function detonateBomb() {
-    bombRings.push({ x: ship.x, y: ship.y, r: 8, life: 0.55, maxLife: 0.55 });
-    for (let i = asteroids.length - 1; i >= 0; i--) {
-      const a = asteroids[i];
-      score += Math.round(ASTEROID[a.size].score * 0.5);
-      explode(a.x, a.y, a.r, false, ASTEROID[a.size].stroke);
-      asteroids.splice(i, 1);
+  function spawnBoss() {
+    const tier = Math.floor(wave / 5);
+    const maxHp = BOSS.hpBase + (tier - 1) * BOSS.hpStep;
+    boss = {
+      x: W / 2,
+      y: -60,
+      vx: 0,
+      vy: BOSS.speed,
+      hp: maxHp,
+      maxHp,
+      r: BOSS.radius,
+      angle: 0,
+      spin: 0.5,
+      burstTimer: 1.5,
+      coreTimer: 0,
+      coreOpen: false,
+      flash: 0,
+    };
+    showToast('CORE WARDEN INCOMING', '#ff5cf0');
+    Sound.bossSpawn();
+  }
+
+  function damageBoss(amount) {
+    if (!boss) return;
+    boss.hp -= amount;
+    boss.flash = 0.15;
+    shake = Math.max(shake, 6);
+    Sound.bossHit();
+    if (boss.hp <= 0) {
+      score += BOSS.score * (1 + combo.streak * 0.2);
+      explode(boss.x, boss.y, boss.r * 2, true, '#ff5cf0');
+      shake = Math.max(shake, 14);
+      Sound.bossDie();
+      spawnPowerup(boss.x - 20, boss.y);
+      spawnPowerup(boss.x + 20, boss.y);
+      boss = null;
     }
-    enemyBullets.length = 0;
-    // TODO Fase B: if (boss) damageBoss(15);
-    shake = Math.max(shake, 10);
-    Sound.bomb();
+  }
+
+  function updateBoss(dt) {
+    if (!boss) return;
+    boss.flash = Math.max(0, boss.flash - dt);
+    boss.angle += boss.spin * dt;
+
+    if (boss.y < 120) {
+      boss.y += boss.vy * dt;
+    } else {
+      boss.x += boss.vx * dt;
+      boss.y += boss.vy * dt;
+      if (boss.x < boss.r + 20 || boss.x > W - boss.r - 20) boss.vx *= -1;
+      if (boss.y < boss.r + 20 || boss.y > H - boss.r - 20) boss.vy *= -1;
+    }
+
+    boss.coreTimer += dt;
+    const cycle = BOSS.coreCycleTime;
+    const tCycle = boss.coreTimer % cycle;
+    const wasOpen = boss.coreOpen;
+    boss.coreOpen = tCycle < BOSS.coreOpenTime;
+    if (boss.coreOpen && !wasOpen) {
+      Sound.bossCore();
+    }
+
+    boss.burstTimer -= dt;
+    if (boss.burstTimer <= 0) {
+      boss.burstTimer = BOSS.burstEvery;
+      const count = 8;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * TAU + rand(-0.1, 0.1);
+        const speed = rand(80, 140);
+        asteroids.push({
+          x: boss.x,
+          y: boss.y,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed,
+          angle: rand(0, TAU),
+          spin: rand(-1, 1),
+          size: 1,
+          r: ASTEROID[1].radius,
+          verts: 8,
+          shape: [1, 1, 1, 1, 1, 1, 1, 1],
+        });
+      }
+    }
+  }
+
+  function drawBoss() {
+    if (!boss) return;
+    ctx.save();
+    ctx.translate(boss.x, boss.y);
+    ctx.rotate(boss.angle);
+
+    ctx.strokeStyle = boss.flash > 0 ? '#fff' : '#ff5cf0';
+    ctx.fillStyle = 'rgba(70, 20, 65, 0.75)';
+    ctx.lineWidth = 3;
+
+    ctx.beginPath();
+    const spikes = 6;
+    for (let i = 0; i < spikes; i++) {
+      const a = (i / spikes) * TAU;
+      const rOuter = boss.r;
+      const rInner = boss.r * 0.65;
+      const x1 = Math.cos(a) * rOuter;
+      const y1 = Math.sin(a) * rOuter;
+      const x2 = Math.cos(a + Math.PI / spikes) * rInner;
+      const y2 = Math.sin(a + Math.PI / spikes) * rInner;
+      if (i === 0) ctx.moveTo(x1, y1);
+      else ctx.lineTo(x1, y1);
+      ctx.lineTo(x2, y2);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(boss.x, boss.y);
+    const coreColor = boss.coreOpen ? '#ffc45c' : '#ff5cf0';
+    ctx.fillStyle = coreColor;
+    ctx.shadowBlur = boss.coreOpen ? 18 : 6;
+    ctx.shadowColor = coreColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, boss.coreOpen ? 12 : 8, 0, TAU);
+    ctx.fill();
+    ctx.restore();
   }
 
   function updateBombRings(dt) {
@@ -723,6 +862,7 @@
     powerups = [];
     ufos = [];
     enemyBullets = [];
+    boss = null;
     bombRings = [];
     ufoTimer = 0;
     killsSinceDrop = 0;
@@ -746,6 +886,7 @@
     powerups = [];
     ufos = [];
     enemyBullets = [];
+    boss = null;
     bombRings = [];
     ufoTimer = 0;
     killsSinceDrop = 0;
@@ -764,16 +905,21 @@
     wave++;
     waveBanner = 2;
     waveDelay = 1.6;
-    const count = Math.min(3 + wave, 11);
-    for (let i = 0; i < count; i++) {
-      let x;
-      let y;
-      let guard = 0;
-      do {
-        x = rand(0, W);
-        y = rand(0, H);
-      } while (Math.hypot(x - W / 2, y - H / 2) < 180 && ++guard < 40);
-      asteroids.push(makeAsteroid(x, y, 3));
+    boss = null;
+    if (wave % 5 === 0) {
+      spawnBoss();
+    } else {
+      const count = Math.min(3 + wave, 11);
+      for (let i = 0; i < count; i++) {
+        let x;
+        let y;
+        let guard = 0;
+        do {
+          x = rand(0, W);
+          y = rand(0, H);
+        } while (Math.hypot(x - W / 2, y - H / 2) < 180 && ++guard < 40);
+        asteroids.push(makeAsteroid(x, y, 3));
+      }
     }
     resetUfoTimer();
     Sound.wave();
