@@ -20,6 +20,24 @@
     invuln: 2.2,
   };
 
+  const POWERUP = {
+    shield: { color: '#6fd3ff', label: 'SHIELD', weight: 30 },
+    triple: { color: '#c08cff', label: 'TRIPLE SHOT', weight: 30 },
+    rapid: { color: '#ffc45c', label: 'RAPID FIRE', weight: 30 },
+    life: { color: '#7dffa8', label: 'EXTRA LIFE', weight: 10 },
+  };
+
+  const POWERUP_RADIUS = 12;
+  const POWERUP_LIFE = 12;
+  const BUFF_TIME = 10;
+  const DROP_CHANCE = 0.1;
+  const DROP_PITY = 18;
+  const DROP_GAP = 4;
+
+  const COMBO_WINDOW = 3;
+  const COMBO_STEP = 4;
+  const COMBO_MAX = 5;
+
   const ASTEROID = {
     3: {
       radius: 38,
@@ -205,6 +223,23 @@
         blip(311, 311, 0.2, 'triangle', 0.08, 0.2);
         blip(196, 98, 0.7, 'triangle', 0.08, 0.4);
       },
+      pickup(type) {
+        if (type === 'life') {
+          blip(523, 523, 0.1, 'triangle', 0.07, 0);
+          blip(659, 659, 0.1, 'triangle', 0.07, 0.1);
+          blip(784, 784, 0.18, 'triangle', 0.07, 0.2);
+        } else {
+          blip(660, 990, 0.12, 'triangle', 0.06);
+        }
+      },
+      shieldBreak() {
+        blip(300, 90, 0.25, 'sawtooth', 0.08);
+        burst(0.25, 0.12, 900, 90);
+      },
+      comboUp(level) {
+        const base = 500 + level * 60;
+        blip(base, base * 1.5, 0.09, 'square', 0.045);
+      },
       setThrust,
       toggleMute() {
         muted = !muted;
@@ -221,6 +256,9 @@
   let bullets = [];
   let asteroids = [];
   let particles = [];
+  let powerups = [];
+  let killsSinceDrop = 0;
+  let dropCooldown = 0;
   let score = 0;
   let lives = 3;
   let wave = 0;
@@ -233,6 +271,9 @@
   let enterLock = 0;
   let time = 0;
   let newBest = false;
+
+  const combo = { streak: 0, timer: 0 };
+  const toast = { text: '', color: '#fff', life: 0, maxLife: 1.2 };
 
   const stars = [];
   for (let i = 0; i < 140; i++) {
@@ -295,6 +336,8 @@
       alive: true,
       invuln: SHIP.invuln,
       thrusting: false,
+      shield: false,
+      buffs: { triple: 0, rapid: 0 },
     };
   }
 
@@ -335,12 +378,140 @@
     }
   }
 
+  // --------------------------------------------------------------- power-ups
+  function comboMultiplier() {
+    return Math.min(COMBO_MAX, 1 + Math.floor(combo.streak / COMBO_STEP));
+  }
+
+  function addCombo() {
+    const before = comboMultiplier();
+    combo.streak++;
+    combo.timer = COMBO_WINDOW;
+    const after = comboMultiplier();
+    if (after > before) {
+      Sound.comboUp(after);
+      showToast('COMBO x' + after, '#ffd479');
+    }
+  }
+
+  function breakCombo() {
+    combo.streak = 0;
+    combo.timer = 0;
+  }
+
+  function showToast(text, color) {
+    toast.text = text;
+    toast.color = color;
+    toast.life = toast.maxLife;
+  }
+
+  function pickPowerupType() {
+    const entries = [];
+    let total = 0;
+    for (const type of Object.keys(POWERUP)) {
+      if (type === 'life' && lives >= 5) continue;
+      const weight = POWERUP[type].weight;
+      entries.push([type, weight]);
+      total += weight;
+    }
+    let roll = Math.random() * total;
+    for (const [type, weight] of entries) {
+      roll -= weight;
+      if (roll <= 0) return type;
+    }
+    return entries[0][0];
+  }
+
+  function spawnPowerup(x, y) {
+    const angle = rand(0, TAU);
+    const speed = rand(18, 34);
+    powerups.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      angle: rand(0, TAU),
+      spin: rand(-1.2, 1.2),
+      type: pickPowerupType(),
+      life: POWERUP_LIFE,
+      r: POWERUP_RADIUS,
+    });
+  }
+
+  function maybeDropPowerup(x, y) {
+    if (killsSinceDrop < DROP_PITY) killsSinceDrop++;
+    if (dropCooldown > 0 || powerups.length > 0) return;
+    const forced = killsSinceDrop >= DROP_PITY;
+    if (!forced && Math.random() >= DROP_CHANCE) return;
+    killsSinceDrop = 0;
+    dropCooldown = DROP_GAP;
+    spawnPowerup(x, y);
+  }
+
+  function collectPowerup(p) {
+    const def = POWERUP[p.type];
+    let message = def.label;
+
+    if (p.type === 'shield') {
+      if (ship.shield) {
+        score += 100;
+        message = 'SHIELD +100';
+      } else {
+        ship.shield = true;
+      }
+    } else if (p.type === 'triple') {
+      ship.buffs.triple = BUFF_TIME;
+    } else if (p.type === 'rapid') {
+      ship.buffs.rapid = BUFF_TIME;
+    } else if (p.type === 'life') {
+      lives = Math.min(5, lives + 1);
+    }
+
+    addCombo();
+
+    for (let i = 0; i < 16; i++) {
+      const angle = rand(0, TAU);
+      const speed = rand(40, 170);
+      particles.push({
+        x: p.x,
+        y: p.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: rand(0.25, 0.6),
+        maxLife: 0.6,
+        size: rand(1, 2.4),
+        color: def.color,
+      });
+    }
+
+    Sound.pickup(p.type);
+    showToast(message, def.color);
+    shake = Math.min(6, shake + 1.5);
+  }
+
+  function updatePowerups(dt) {
+    for (let i = powerups.length - 1; i >= 0; i--) {
+      const p = powerups[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.angle += p.spin * dt;
+      p.life -= dt;
+      wrap(p, p.r + 2);
+      if (p.life <= 0) powerups.splice(i, 1);
+    }
+  }
+
   // --------------------------------------------------------------- game flow
   function initMenu() {
     state = 'menu';
     bullets = [];
     particles = [];
     asteroids = [];
+    powerups = [];
+    killsSinceDrop = 0;
+    dropCooldown = 0;
+    breakCombo();
+    toast.life = 0;
     spawnShip();
     ship.alive = false;
     for (let i = 0; i < 7; i++) {
@@ -355,6 +526,11 @@
     bullets = [];
     particles = [];
     asteroids = [];
+    powerups = [];
+    killsSinceDrop = 0;
+    dropCooldown = 0;
+    breakCombo();
+    toast.life = 0;
     newBest = false;
     enterLock = 0;
     fireCooldown = 0;
@@ -381,25 +557,49 @@
     Sound.wave();
   }
 
+  function currentFireDelay() {
+    const triple = ship.buffs.triple > 0;
+    const rapid = ship.buffs.rapid > 0;
+    if (triple && rapid) return 0.12;
+    if (triple) return 0.18;
+    if (rapid) return 0.07;
+    return SHIP.fireDelay;
+  }
+
+  function currentMaxBullets() {
+    if (ship.buffs.triple > 0) return 9;
+    if (ship.buffs.rapid > 0) return 7;
+    return SHIP.maxBullets;
+  }
+
   function shoot() {
-    if (bullets.length >= SHIP.maxBullets) return;
-    fireCooldown = SHIP.fireDelay;
-    const cos = Math.cos(ship.angle);
-    const sin = Math.sin(ship.angle);
-    const x = ship.x + cos * 16;
-    const y = ship.y + sin * 16;
-    bullets.push({
-      x,
-      y,
-      vx: cos * SHIP.bulletSpeed + ship.vx * 0.25,
-      vy: sin * SHIP.bulletSpeed + ship.vy * 0.25,
-      life: SHIP.bulletLife,
-    });
-    for (let i = 0; i < 4; i++) {
+    const maxBullets = currentMaxBullets();
+    if (bullets.length >= maxBullets) return;
+    fireCooldown = currentFireDelay();
+
+    const noseX = ship.x + Math.cos(ship.angle) * 16;
+    const noseY = ship.y + Math.sin(ship.angle) * 16;
+    const spread = ship.buffs.triple > 0 ? [-0.21, 0, 0.21] : [0];
+
+    for (const offset of spread) {
+      if (bullets.length >= maxBullets) break;
+      const angle = ship.angle + offset;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      bullets.push({
+        x: noseX,
+        y: noseY,
+        vx: cos * SHIP.bulletSpeed + ship.vx * 0.25,
+        vy: sin * SHIP.bulletSpeed + ship.vy * 0.25,
+        life: SHIP.bulletLife,
+      });
+    }
+
+    for (let i = 0; i < (ship.buffs.triple > 0 ? 3 : 4); i++) {
       const a = ship.angle + rand(-0.25, 0.25);
       particles.push({
-        x,
-        y,
+        x: noseX,
+        y: noseY,
         vx: Math.cos(a) * rand(40, 140),
         vy: Math.sin(a) * rand(40, 140),
         life: rand(0.1, 0.25),
@@ -415,10 +615,12 @@
     const asteroid = asteroids[index];
     const def = ASTEROID[asteroid.size];
     asteroids.splice(index, 1);
-    score += def.score;
+    score += def.score * comboMultiplier();
+    addCombo();
     explode(asteroid.x, asteroid.y, asteroid.r, false, def.stroke);
     shake = Math.min(8, shake + asteroid.size * 1.6);
     Sound.explosion(asteroid.size);
+    maybeDropPowerup(asteroid.x, asteroid.y);
     if (asteroid.size > 1) {
       for (let i = 0; i < 2; i++) {
         const child = makeAsteroid(asteroid.x, asteroid.y, asteroid.size - 1);
@@ -433,6 +635,10 @@
     ship.alive = false;
     ship.thrusting = false;
     lives--;
+    ship.shield = false;
+    ship.buffs.triple = 0;
+    ship.buffs.rapid = 0;
+    breakCombo();
     explode(ship.x, ship.y, 16, true);
     shake = 9;
     Sound.explosion(2);
@@ -538,7 +744,15 @@
       const a = asteroids[i];
 
       if (ship.alive && ship.invuln <= 0 && hit(ship.x, ship.y, SHIP.radius, a.x, a.y, a.r)) {
-        killShip();
+        if (ship.shield) {
+          ship.shield = false;
+          ship.invuln = 1.2;
+          explode(ship.x, ship.y, 12, false, POWERUP.shield.color);
+          Sound.shieldBreak();
+          shake = 6;
+        } else {
+          killShip();
+        }
       }
 
       for (let j = bullets.length - 1; j >= 0; j--) {
@@ -548,6 +762,14 @@
           destroyAsteroid(i);
           break;
         }
+      }
+    }
+
+    for (let i = powerups.length - 1; i >= 0; i--) {
+      const p = powerups[i];
+      if (ship.alive && hit(ship.x, ship.y, SHIP.radius + 2, p.x, p.y, p.r)) {
+        powerups.splice(i, 1);
+        collectPowerup(p);
       }
     }
   }
@@ -575,10 +797,25 @@
     updateShip(dt);
     updateBullets(dt);
     updateAsteroids(dt);
+    updatePowerups(dt);
     collide();
 
     if (fireCooldown > 0) fireCooldown -= dt;
     if (waveBanner > 0) waveBanner -= dt;
+    if (dropCooldown > 0) dropCooldown -= dt;
+
+    if (ship.buffs.triple > 0) ship.buffs.triple = Math.max(0, ship.buffs.triple - dt);
+    if (ship.buffs.rapid > 0) ship.buffs.rapid = Math.max(0, ship.buffs.rapid - dt);
+
+    if (combo.timer > 0) {
+      combo.timer -= dt;
+      if (combo.timer <= 0) {
+        combo.timer = 0;
+        combo.streak = 0;
+      }
+    }
+
+    if (toast.life > 0) toast.life -= dt;
 
     if (asteroids.length === 0 && ship.alive) {
       waveDelay -= dt;
@@ -648,6 +885,77 @@
     }
   }
 
+  function strokePowerupGlyph(type) {
+    ctx.beginPath();
+    if (type === 'shield') {
+      ctx.arc(0, 0, 4.5, 0, TAU);
+    } else if (type === 'triple') {
+      for (let i = -1; i <= 1; i++) {
+        ctx.moveTo(i * 3.5, -4.5);
+        ctx.lineTo(i * 3.5, 4.5);
+      }
+    } else if (type === 'rapid') {
+      ctx.moveTo(-4.5, -4.5);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(-4.5, 4.5);
+      ctx.moveTo(0.5, -4.5);
+      ctx.lineTo(5, 0);
+      ctx.lineTo(0.5, 4.5);
+    } else {
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(4, 0);
+      ctx.moveTo(0, -4);
+      ctx.lineTo(0, 4);
+    }
+    ctx.stroke();
+  }
+
+  function drawPowerups() {
+    for (const p of powerups) {
+      const def = POWERUP[p.type];
+      if (p.life < 3 && Math.floor(time * 10) % 2 === 0) continue;
+
+      around(p.x, p.y, p.r + 6, (x, y) => {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(p.angle);
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = def.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, 16, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = (i / 6) * TAU;
+          const px = Math.cos(angle) * 11;
+          const py = Math.sin(angle) * 11;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(6, 12, 22, 0.88)';
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = def.color;
+        ctx.stroke();
+
+        ctx.rotate(-p.angle);
+        ctx.strokeStyle = def.color;
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        strokePowerupGlyph(p.type);
+
+        ctx.restore();
+      });
+    }
+  }
+
   function drawBullets() {
     if (!bullets.length) return;
     ctx.globalCompositeOperation = 'lighter';
@@ -672,7 +980,19 @@
       ctx.save();
       ctx.translate(x, y);
 
-      if (ship.invuln > 0) {
+      if (ship.shield) {
+        const pulse = 21 + Math.sin(time * 5) * 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, pulse, 0, TAU);
+        ctx.strokeStyle = 'rgba(111, 211, 255, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, pulse + 3, 0, TAU);
+        ctx.strokeStyle = 'rgba(111, 211, 255, 0.18)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      } else if (ship.invuln > 0) {
         ctx.beginPath();
         ctx.arc(0, 0, 21, 0, TAU);
         ctx.strokeStyle = 'rgba(110, 190, 255, 0.3)';
@@ -745,6 +1065,18 @@
     ctx.fillStyle = 'rgba(140, 165, 200, 0.8)';
     ctx.fillText('BEST ' + String(highScore).padStart(6, '0'), 24, 46);
 
+    const multiplier = comboMultiplier();
+    if (multiplier > 1) {
+      ctx.font = '700 16px "Courier New", monospace';
+      ctx.fillStyle = '#ffd479';
+      ctx.fillText('COMBO x' + multiplier, 24, 68);
+      const frac = clamp(combo.timer / COMBO_WINDOW, 0, 1);
+      ctx.fillStyle = 'rgba(255, 212, 121, 0.2)';
+      ctx.fillRect(24, 90, 96, 3);
+      ctx.fillStyle = 'rgba(255, 212, 121, 0.9)';
+      ctx.fillRect(24, 90, 96 * frac, 3);
+    }
+
     ctx.textAlign = 'center';
     ctx.font = '700 14px "Courier New", monospace';
     ctx.fillStyle = 'rgba(160, 190, 230, 0.85)';
@@ -758,7 +1090,33 @@
       drawShipIcon(W - 30 - i * 20, 50);
     }
 
+    let buffX = 24;
+    for (const type of ['triple', 'rapid']) {
+      const remaining = ship.buffs[type];
+      if (remaining <= 0) continue;
+      const def = POWERUP[type];
+
+      ctx.save();
+      ctx.translate(buffX, H - 40);
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-1, -1, 26, 22);
+      ctx.translate(12, 10);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      strokePowerupGlyph(type);
+      ctx.restore();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = '400 11px "Courier New", monospace';
+      ctx.fillStyle = def.color;
+      ctx.fillText(Math.ceil(remaining) + 's', buffX + 32, H - 29);
+      buffX += 70;
+    }
+
     if (Sound.isMuted()) {
+      ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
       ctx.font = '400 11px "Courier New", monospace';
       ctx.fillStyle = 'rgba(140, 165, 200, 0.7)';
@@ -820,6 +1178,7 @@
       spacedText(line, W / 2, 412 + i * 28, 13, 2, '#8fa8c8', '400');
     });
 
+    spacedText('COLLECT CAPSULES · CHAIN KILLS FOR COMBO', W / 2, 532, 11, 2, '#6f88ad', '400');
     spacedText('BEST ' + String(highScore).padStart(6, '0'), W / 2, 560, 13, 3, '#5f7695', '400');
   }
 
@@ -862,6 +1221,15 @@
     ctx.restore();
   }
 
+  function drawToast() {
+    if (toast.life <= 0) return;
+    const alpha = clamp(toast.life / 0.35, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    spacedText(toast.text, W / 2, 196, 16, 4, toast.color);
+    ctx.restore();
+  }
+
   function drawOverlays(now) {
     if (state === 'menu') {
       drawMenu(now);
@@ -876,6 +1244,7 @@
       return;
     }
     if (waveBanner > 0) drawWaveBanner();
+    drawToast();
   }
 
   function render() {
@@ -888,6 +1257,7 @@
     if (shake > 0.2) ctx.translate(rand(-shake, shake), rand(-shake, shake));
     drawParticles();
     drawAsteroids();
+    drawPowerups();
     drawBullets();
     if (ship && ship.alive) drawShip();
     ctx.restore();
