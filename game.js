@@ -21,9 +21,30 @@
   };
 
   const ASTEROID = {
-    3: { radius: 38, score: 20, speed: [28, 62], verts: [9, 12] },
-    2: { radius: 22, score: 50, speed: [45, 90], verts: [8, 11] },
-    1: { radius: 12, score: 100, speed: [65, 125], verts: [7, 10] },
+    3: {
+      radius: 38,
+      score: 20,
+      speed: [28, 62],
+      verts: [9, 12],
+      stroke: '#8fb0dd',
+      fill: 'rgba(24, 38, 64, 0.7)',
+    },
+    2: {
+      radius: 22,
+      score: 50,
+      speed: [45, 90],
+      verts: [8, 11],
+      stroke: '#b48cff',
+      fill: 'rgba(48, 32, 78, 0.65)',
+    },
+    1: {
+      radius: 12,
+      score: 100,
+      speed: [65, 125],
+      verts: [7, 10],
+      stroke: '#ffb35c',
+      fill: 'rgba(76, 48, 20, 0.6)',
+    },
   };
 
   // ------------------------------------------------------------------- utils
@@ -295,8 +316,9 @@
     }
   }
 
-  function explode(x, y, radius, big) {
+  function explode(x, y, radius, big, tint) {
     const count = Math.floor(radius * (big ? 2.2 : 1.6));
+    const spark = tint || '#9fc4ff';
     for (let i = 0; i < count; i++) {
       const a = rand(0, TAU);
       const speed = rand(30, 40 + radius * 7);
@@ -308,7 +330,7 @@
         life: rand(0.3, 0.9),
         maxLife: 0.9,
         size: rand(1, 2.6),
-        color: Math.random() < 0.6 ? '#9fc4ff' : '#ffffff',
+        color: Math.random() < 0.6 ? spark : '#ffffff',
       });
     }
   }
@@ -391,9 +413,10 @@
 
   function destroyAsteroid(index) {
     const asteroid = asteroids[index];
+    const def = ASTEROID[asteroid.size];
     asteroids.splice(index, 1);
-    score += ASTEROID[asteroid.size].score;
-    explode(asteroid.x, asteroid.y, asteroid.r, false);
+    score += def.score;
+    explode(asteroid.x, asteroid.y, asteroid.r, false, def.stroke);
     shake = Math.min(8, shake + asteroid.size * 1.6);
     Sound.explosion(asteroid.size);
     if (asteroid.size > 1) {
@@ -599,10 +622,12 @@
   function drawAsteroids() {
     const menu = state === 'menu';
     for (const a of asteroids) {
+      const def = ASTEROID[a.size];
       around(a.x, a.y, a.r + 4, (x, y) => {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(a.angle);
+        ctx.globalAlpha = menu ? 0.5 : 1;
         ctx.beginPath();
         for (let i = 0; i < a.verts; i++) {
           const angle = (i / a.verts) * TAU;
@@ -613,10 +638,10 @@
           else ctx.lineTo(px, py);
         }
         ctx.closePath();
-        ctx.fillStyle = 'rgba(24, 38, 64, 0.65)';
+        ctx.fillStyle = def.fill;
         ctx.fill();
         ctx.lineWidth = menu ? 1.2 : 1.6;
-        ctx.strokeStyle = menu ? 'rgba(120, 150, 195, 0.45)' : '#8fb0dd';
+        ctx.strokeStyle = def.stroke;
         ctx.stroke();
         ctx.restore();
       });
