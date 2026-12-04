@@ -42,6 +42,17 @@ Al destruir asteroides pueden aparecer cápsulas (10 % de probabilidad, con gara
 
 Desde la oleada 2 aparece un **OVNI cazador** cada cierto tiempo. Cruza la pantalla con una deriva suave, dispara a la nave y suelta una cápsula garantizada al destruirlo. Necesita 2 impactos y otorga 300 puntos (con el multiplicador de combo).
 
+## Jefe: CORE WARDEN
+
+Cada 5 oleadas (5, 10, 15…) aparece el **CORE WARDEN** en lugar de la oleada normal. Entra desde arriba, se mueve despacio rebotando en los bordes y lanza una ráfaga radial de 8 fragmentos cada 3,5 s (máximo 16 fragmentos suyos vivos).
+
+| Parte | Daño recibido |
+| --- | --- |
+| Cuerpo | Daño normal (1 por bala) |
+| Núcleo | ×3, solo durante los 2,5 s de cada 7 s en que está expuesto |
+
+El núcleo cerrado se ve pequeño y apagado; al abrirse brilla en ámbar y se dibuja un anillo. Su vida aparece en la barra bajo `WAVE` (el rombo de la derecha se ilumina con el núcleo expuesto). Al morir estalla en tres oleadas de explosiones, deja 2 cápsulas y otorga 2000 puntos; sus fragmentos restantes estallan con él, así que la oleada avanza en cuanto cae. La bomba le hace 15 de daño.
+
 ## Combo
 
 Encadena destrucciones para subir el multiplicador (x2, x3, x4, x5). La racha se pierde si pasan 3 s sin destruir nada o si la nave recibe un golpe real; el escudo no rompe el combo.
@@ -52,6 +63,7 @@ Encadena destrucciones para subir el multiplicador (x2, x3, x4, x5). La racha se
 - Física con inercia, wrap-around en los bordes y asteroides que se parten en dos.
 - Oleadas progresivas, 3 vidas, invulnerabilidad tras reaparecer y récord en `localStorage`.
 - OVNI cazador con disparo dirigido desde la oleada 2.
+- Jefe CORE WARDEN cada 5 oleadas, con núcleo expuesto intermitente.
 - Sonido sintetizado con Web Audio API: no hay archivos de audio.
-- Modo de pruebas: abre `index.html#dev` y, durante la partida, usa `1` (OVNI), `4` (cápsula aleatoria) y `5` (saltar oleada). `2` y `3` quedan reservados para el jefe y los peligros ambientales.
+- Modo de pruebas: abre `index.html#dev` y, durante la partida, usa `1` (OVNI), `2` (jefe), `4` (cápsula aleatoria) y `5` (saltar oleada). `3` queda reservado para los peligros ambientales.
 - Licencia GPL-3.0 (ver `LICENSE`).

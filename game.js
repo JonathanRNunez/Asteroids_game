@@ -66,12 +66,24 @@
   };
 
   const BOSS = {
+    every: 5,
     radius: 46,
+    coreR: 18,
     hpBase: 70,
     hpStep: 20,
     speed: 55,
+    drift: 0.6,
+    entryY: 130,
+    minY: 112,
     score: 2000,
     burstEvery: 3.5,
+    burstCount: 8,
+    burstMax: 16,
+    burstSpeed: [90, 150],
+    bodyDamage: 1,
+    coreDamage: 3,
+    bombDamage: 15,
+    deathBlasts: 3,
     coreOpenTime: 2.5,
     coreCycleTime: 7.0,
   };
@@ -329,6 +341,7 @@
   let ufos = [];
   let enemyBullets = [];
   let boss = null;
+  let bossBlasts = [];
   let bombRings = [];
   let ufoTimer = 0;
   let killsSinceDrop = 0;
@@ -485,7 +498,7 @@
     let total = 0;
     for (const type of Object.keys(POWERUP)) {
       if (type === 'life' && lives >= 5) continue;
-      if (type === 'bomb' && asteroids.length === 0) continue;
+      if (type === 'bomb' && asteroids.length === 0 && !boss) continue;
       const weight = POWERUP[type].weight;
       entries.push([type, weight]);
       total += weight;
@@ -601,21 +614,42 @@
     }
   }
 
-  // ------------------------------------------------------------- bomb / ufos
+  // ------------------------------------------------------------- bomb / boss
+  function detonateBomb() {
+    bombRings.push({ x: ship.x, y: ship.y, r: 8, life: 0.55, maxLife: 0.55 });
+    for (let i = asteroids.length - 1; i >= 0; i--) {
+      const a = asteroids[i];
+      score += Math.round(ASTEROID[a.size].score * 0.5);
+      explode(a.x, a.y, a.r, false, ASTEROID[a.size].stroke);
+      asteroids.splice(i, 1);
+    }
+    enemyBullets.length = 0;
+    if (boss) damageBoss(BOSS.bombDamage);
+    shake = Math.max(shake, 10);
+    Sound.bomb();
+  }
+
   function spawnBoss() {
-    const tier = Math.floor(wave / 5);
+    const tier = Math.max(1, Math.round(wave / BOSS.every));
     const maxHp = BOSS.hpBase + (tier - 1) * BOSS.hpStep;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const verts = randInt(10, 13);
+    const shape = [];
+    for (let i = 0; i < verts; i++) shape.push(rand(0.82, 1.12));
     boss = {
       x: W / 2,
-      y: -60,
-      vx: 0,
-      vy: BOSS.speed,
+      y: -BOSS.radius - 20,
+      vx: dir * BOSS.speed * BOSS.drift,
+      vy: BOSS.speed * 1.6,
+      entering: true,
       hp: maxHp,
       maxHp,
       r: BOSS.radius,
-      angle: 0,
-      spin: 0.5,
-      burstTimer: 1.5,
+      angle: rand(0, TAU),
+      spin: rand(0.25, 0.5) * (Math.random() < 0.5 ? 1 : -1),
+      verts,
+      shape,
+      burstTimer: 2.2,
       coreTimer: 0,
       coreOpen: false,
       flash: 0,
@@ -628,17 +662,38 @@
     if (!boss) return;
     boss.hp -= amount;
     boss.flash = 0.15;
-    shake = Math.max(shake, 6);
+    shake = Math.max(shake, 4);
     Sound.bossHit();
-    if (boss.hp <= 0) {
-      score += BOSS.score * (1 + combo.streak * 0.2);
-      explode(boss.x, boss.y, boss.r * 2, true, '#ff5cf0');
-      shake = Math.max(shake, 14);
-      Sound.bossDie();
-      spawnPowerup(boss.x - 20, boss.y);
-      spawnPowerup(boss.x + 20, boss.y);
-      boss = null;
+    if (boss.hp > 0) return;
+
+    const x = boss.x;
+    const y = boss.y;
+    const r = boss.r;
+    score += BOSS.score;
+    addCombo();
+    killsSinceDrop = 0;
+    dropCooldown = DROP_GAP;
+    for (let i = 0; i < BOSS.deathBlasts; i++) {
+      bossBlasts.push({
+        x: x + rand(-r * 0.35, r * 0.35),
+        y: y + rand(-r * 0.35, r * 0.35),
+        r: r * (1 + i * 0.35),
+        delay: i * 0.18,
+        shake: 6 + i * 4,
+        color: '#ff5cf0',
+      });
     }
+    Sound.bossDie();
+    shake = Math.max(shake, 14);
+    spawnPowerup(x - 22, y);
+    spawnPowerup(x + 22, y);
+    for (let i = asteroids.length - 1; i >= 0; i--) {
+      if (!asteroids[i].bossFrag) continue;
+      const frag = asteroids[i];
+      asteroids.splice(i, 1);
+      explode(frag.x, frag.y, frag.r, false, '#ff5cf0');
+    }
+    boss = null;
   }
 
   function updateBoss(dt) {
@@ -646,86 +701,161 @@
     boss.flash = Math.max(0, boss.flash - dt);
     boss.angle += boss.spin * dt;
 
-    if (boss.y < 120) {
+    if (boss.entering) {
       boss.y += boss.vy * dt;
+      if (boss.y >= BOSS.entryY) {
+        boss.y = BOSS.entryY;
+        boss.vy = BOSS.speed * 0.4;
+        boss.entering = false;
+      }
     } else {
       boss.x += boss.vx * dt;
       boss.y += boss.vy * dt;
-      if (boss.x < boss.r + 20 || boss.x > W - boss.r - 20) boss.vx *= -1;
-      if (boss.y < boss.r + 20 || boss.y > H - boss.r - 20) boss.vy *= -1;
+      const pad = 14;
+      const minX = boss.r + pad;
+      const maxX = W - boss.r - pad;
+      const minY = Math.max(BOSS.minY, boss.r + pad);
+      const maxY = H - boss.r - pad;
+      if (boss.x < minX) {
+        boss.x = minX;
+        boss.vx = Math.abs(boss.vx);
+      } else if (boss.x > maxX) {
+        boss.x = maxX;
+        boss.vx = -Math.abs(boss.vx);
+      }
+      if (boss.y < minY) {
+        boss.y = minY;
+        boss.vy = Math.abs(boss.vy);
+      } else if (boss.y > maxY) {
+        boss.y = maxY;
+        boss.vy = -Math.abs(boss.vy);
+      }
     }
 
+    // The core only accepts serious damage while it is exposed.
     boss.coreTimer += dt;
-    const cycle = BOSS.coreCycleTime;
-    const tCycle = boss.coreTimer % cycle;
     const wasOpen = boss.coreOpen;
-    boss.coreOpen = tCycle < BOSS.coreOpenTime;
-    if (boss.coreOpen && !wasOpen) {
-      Sound.bossCore();
-    }
+    boss.coreOpen = boss.coreTimer % BOSS.coreCycleTime < BOSS.coreOpenTime;
+    if (boss.coreOpen && !wasOpen) Sound.bossCore();
 
     boss.burstTimer -= dt;
     if (boss.burstTimer <= 0) {
       boss.burstTimer = BOSS.burstEvery;
-      const count = 8;
+      let live = 0;
+      for (const a of asteroids) if (a.bossFrag) live++;
+      const count = Math.min(BOSS.burstCount, BOSS.burstMax - live);
       for (let i = 0; i < count; i++) {
-        const a = (i / count) * TAU + rand(-0.1, 0.1);
-        const speed = rand(80, 140);
-        asteroids.push({
-          x: boss.x,
-          y: boss.y,
-          vx: Math.cos(a) * speed,
-          vy: Math.sin(a) * speed,
-          angle: rand(0, TAU),
-          spin: rand(-1, 1),
-          size: 1,
-          r: ASTEROID[1].radius,
-          verts: 8,
-          shape: [1, 1, 1, 1, 1, 1, 1, 1],
-        });
+        const frag = makeAsteroid(boss.x, boss.y, 1);
+        const angle = (i / count) * TAU + rand(-0.1, 0.1);
+        const speed = rand(BOSS.burstSpeed[0], BOSS.burstSpeed[1]);
+        frag.vx = Math.cos(angle) * speed;
+        frag.vy = Math.sin(angle) * speed;
+        frag.bossFrag = true;
+        asteroids.push(frag);
       }
+      if (count > 0) Sound.enemyShot();
+    }
+  }
+
+  function updateBossBlasts(dt) {
+    for (let i = bossBlasts.length - 1; i >= 0; i--) {
+      const b = bossBlasts[i];
+      b.delay -= dt;
+      if (b.delay > 0) continue;
+      explode(b.x, b.y, b.r, true, b.color);
+      Sound.explosion(2);
+      shake = Math.max(shake, b.shake);
+      bossBlasts.splice(i, 1);
     }
   }
 
   function drawBoss() {
     if (!boss) return;
+    const lifeFrac = clamp(boss.hp / boss.maxHp, 0, 1);
+    const hitFlash = boss.flash > 0;
+
     ctx.save();
-    ctx.translate(boss.x, boss.y);
-    ctx.rotate(boss.angle);
-
-    ctx.strokeStyle = boss.flash > 0 ? '#fff' : '#ff5cf0';
-    ctx.fillStyle = 'rgba(70, 20, 65, 0.75)';
-    ctx.lineWidth = 3;
-
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = (boss.coreOpen ? 0.2 : 0.09) + 0.04 * Math.sin(time * 5);
+    ctx.fillStyle = '#ff5cf0';
     ctx.beginPath();
-    const spikes = 6;
-    for (let i = 0; i < spikes; i++) {
-      const a = (i / spikes) * TAU;
-      const rOuter = boss.r;
-      const rInner = boss.r * 0.65;
-      const x1 = Math.cos(a) * rOuter;
-      const y1 = Math.sin(a) * rOuter;
-      const x2 = Math.cos(a + Math.PI / spikes) * rInner;
-      const y2 = Math.sin(a + Math.PI / spikes) * rInner;
-      if (i === 0) ctx.moveTo(x1, y1);
-      else ctx.lineTo(x1, y1);
-      ctx.lineTo(x2, y2);
-    }
-    ctx.closePath();
+    ctx.arc(boss.x, boss.y, boss.r * 1.3, 0, TAU);
     ctx.fill();
-    ctx.stroke();
-
     ctx.restore();
 
     ctx.save();
     ctx.translate(boss.x, boss.y);
-    const coreColor = boss.coreOpen ? '#ffc45c' : '#ff5cf0';
-    ctx.fillStyle = coreColor;
-    ctx.shadowBlur = boss.coreOpen ? 18 : 6;
-    ctx.shadowColor = coreColor;
+    ctx.rotate(boss.angle);
+
     ctx.beginPath();
-    ctx.arc(0, 0, boss.coreOpen ? 12 : 8, 0, TAU);
+    for (let i = 0; i < boss.verts; i++) {
+      const a = (i / boss.verts) * TAU;
+      const r = boss.r * boss.shape[i];
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = hitFlash ? 'rgba(255, 240, 255, 0.5)' : 'rgba(66, 18, 62, 0.8)';
     ctx.fill();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = hitFlash ? '#ffffff' : '#ff5cf0';
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 154, 245, 0.42)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, boss.r * 0.62, 0.2, 2.1);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, boss.r * 0.62, 3.4, 5.2);
+    ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + 0.3;
+      ctx.moveTo(Math.cos(a) * boss.r * 0.66, Math.sin(a) * boss.r * 0.66);
+      ctx.lineTo(Math.cos(a) * boss.r * 0.9, Math.sin(a) * boss.r * 0.9);
+    }
+    ctx.stroke();
+
+    if (lifeFrac < 0.6) {
+      const cracks = lifeFrac < 0.3 ? 5 : 3;
+      ctx.strokeStyle = 'rgba(255, 230, 255, 0.55)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      for (let i = 0; i < cracks; i++) {
+        const a = (i / cracks) * TAU + 0.5;
+        ctx.moveTo(Math.cos(a) * boss.r * 0.3, Math.sin(a) * boss.r * 0.3);
+        ctx.lineTo(Math.cos(a + 0.22) * boss.r * 0.6, Math.sin(a + 0.22) * boss.r * 0.6);
+        ctx.lineTo(Math.cos(a + 0.08) * boss.r * 0.88, Math.sin(a + 0.08) * boss.r * 0.88);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const pulse = 0.5 + 0.5 * Math.sin(time * (boss.coreOpen ? 9 : 3.5));
+    const coreR = BOSS.coreR * (boss.coreOpen ? 1 : 0.45) * (0.9 + pulse * 0.12);
+    ctx.save();
+    ctx.translate(boss.x, boss.y);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = boss.coreOpen ? 'rgba(255, 196, 92, 0.28)' : 'rgba(255, 92, 240, 0.07)';
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 2.2, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = boss.coreOpen ? '#ffc45c' : '#5c2258';
+    ctx.shadowBlur = boss.coreOpen ? 22 : 4;
+    ctx.shadowColor = boss.coreOpen ? '#ffc45c' : 'rgba(255, 92, 240, 0.6)';
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, TAU);
+    ctx.fill();
+    if (boss.coreOpen) {
+      ctx.strokeStyle = 'rgba(255, 236, 190, ' + (0.35 + pulse * 0.5) + ')';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, coreR + 5 + pulse * 4, 0, TAU);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -863,6 +993,7 @@
     ufos = [];
     enemyBullets = [];
     boss = null;
+    bossBlasts = [];
     bombRings = [];
     ufoTimer = 0;
     killsSinceDrop = 0;
@@ -887,6 +1018,7 @@
     ufos = [];
     enemyBullets = [];
     boss = null;
+    bossBlasts = [];
     bombRings = [];
     ufoTimer = 0;
     killsSinceDrop = 0;
@@ -906,7 +1038,7 @@
     waveBanner = 2;
     waveDelay = 1.6;
     boss = null;
-    if (wave % 5 === 0) {
+    if (wave % BOSS.every === 0) {
       spawnBoss();
     } else {
       const count = Math.min(3 + wave, 11);
@@ -1019,6 +1151,18 @@
     respawnTimer = 1.5;
   }
 
+  function damageShip() {
+    if (ship.shield) {
+      ship.shield = false;
+      ship.invuln = 1.2;
+      explode(ship.x, ship.y, 12, false, POWERUP.shield.color);
+      Sound.shieldBreak();
+      shake = 6;
+    } else {
+      killShip();
+    }
+  }
+
   function respawnShip() {
     spawnShip();
     fireCooldown = 0;
@@ -1117,15 +1261,7 @@
       const a = asteroids[i];
 
       if (ship.alive && ship.invuln <= 0 && hit(ship.x, ship.y, SHIP.radius, a.x, a.y, a.r)) {
-        if (ship.shield) {
-          ship.shield = false;
-          ship.invuln = 1.2;
-          explode(ship.x, ship.y, 12, false, POWERUP.shield.color);
-          Sound.shieldBreak();
-          shake = 6;
-        } else {
-          killShip();
-        }
+        damageShip();
       }
 
       for (let j = bullets.length - 1; j >= 0; j--) {
@@ -1147,15 +1283,7 @@
       const u = ufos[k];
 
       if (ship.alive && ship.invuln <= 0 && hit(ship.x, ship.y, SHIP.radius, u.x, u.y, u.r)) {
-        if (ship.shield) {
-          ship.shield = false;
-          ship.invuln = 1.2;
-          explode(ship.x, ship.y, 12, false, POWERUP.shield.color);
-          Sound.shieldBreak();
-          shake = 6;
-        } else {
-          killShip();
-        }
+        damageShip();
         destroyUfo(k, false);
         continue;
       }
@@ -1177,6 +1305,23 @@
       }
     }
 
+    // The boss ignores the wrap-around plane: it keeps its distance honestly.
+    if (boss) {
+      const bossDist = Math.hypot(ship.x - boss.x, ship.y - boss.y);
+      if (ship.alive && ship.invuln <= 0 && bossDist <= SHIP.radius + boss.r) damageShip();
+
+      for (let j = bullets.length - 1; j >= 0; j--) {
+        const b = bullets[j];
+        const dist = Math.hypot(b.x - boss.x, b.y - boss.y);
+        if (dist > boss.r) continue;
+        const coreHit = boss.coreOpen && dist <= BOSS.coreR + 2;
+        bullets.splice(j, 1);
+        damageBoss(coreHit ? BOSS.coreDamage : BOSS.bodyDamage);
+        if (coreHit) explode(b.x, b.y, 6, false, '#ffc45c');
+        if (!boss) break;
+      }
+    }
+
     for (let i = powerups.length - 1; i >= 0; i--) {
       const p = powerups[i];
       if (ship.alive && hit(ship.x, ship.y, SHIP.radius + 2, p.x, p.y, p.r)) {
@@ -1189,15 +1334,7 @@
       const b = enemyBullets[i];
       if (ship.alive && ship.invuln <= 0 && hit(ship.x, ship.y, SHIP.radius - 1, b.x, b.y, 3)) {
         enemyBullets.splice(i, 1);
-        if (ship.shield) {
-          ship.shield = false;
-          ship.invuln = 1.2;
-          explode(ship.x, ship.y, 12, false, POWERUP.shield.color);
-          Sound.shieldBreak();
-          shake = 6;
-        } else {
-          killShip();
-        }
+        damageShip();
       }
     }
   }
@@ -1210,6 +1347,7 @@
 
     updateParticles(dt);
     updateBombRings(dt);
+    updateBossBlasts(dt);
 
     if (state === 'menu') {
       updateAsteroids(dt);
@@ -1230,6 +1368,7 @@
     updateUfos(dt, worldDt);
     updateEnemyBullets(worldDt);
     updatePowerups(dt);
+    updateBoss(dt);
     collide();
 
     if (fireCooldown > 0) fireCooldown -= dt;
@@ -1252,7 +1391,7 @@
 
     if (toast.life > 0) toast.life -= dt;
 
-    if (asteroids.length === 0 && ship.alive) {
+    if (!boss && asteroids.length === 0 && ship.alive) {
       waveDelay -= dt;
       if (waveDelay <= 0) nextWave();
     }
@@ -1644,6 +1783,32 @@
     ctx.fillStyle = 'rgba(160, 190, 230, 0.85)';
     ctx.fillText('WAVE ' + wave, W / 2, 24);
 
+    if (boss) {
+      const frac = clamp(boss.hp / boss.maxHp, 0, 1);
+      const barW = 240;
+      const barX = W / 2 - barW / 2;
+      const barY = 55;
+
+      ctx.font = '700 10px "Courier New", monospace';
+      ctx.fillStyle = boss.coreOpen ? '#ffc45c' : 'rgba(255, 92, 240, 0.9)';
+      ctx.fillText('CORE WARDEN', W / 2, 40);
+
+      ctx.fillStyle = 'rgba(255, 92, 240, 0.16)';
+      ctx.fillRect(barX, barY, barW, 6);
+      ctx.fillStyle = boss.flash > 0 ? '#ffffff' : boss.coreOpen ? '#ffc45c' : '#ff5cf0';
+      ctx.fillRect(barX, barY, barW * frac, 6);
+      ctx.strokeStyle = 'rgba(255, 160, 245, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX + 0.5, barY + 0.5, barW - 1, 5);
+
+      ctx.save();
+      ctx.translate(barX + barW + 11, barY + 3);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = boss.coreOpen ? '#ffc45c' : 'rgba(255, 92, 240, 0.35)';
+      ctx.fillRect(-3, -3, 6, 6);
+      ctx.restore();
+    }
+
     ctx.textAlign = 'right';
     ctx.font = '400 12px "Courier New", monospace';
     ctx.fillStyle = 'rgba(140, 165, 200, 0.8)';
@@ -1788,6 +1953,7 @@
     ctx.save();
     ctx.globalAlpha = clamp(alpha, 0, 1);
     spacedText('WAVE ' + wave, W / 2, 150, 30, 8, '#cfe2ff');
+    if (wave % BOSS.every === 0) spacedText('CORE WARDEN', W / 2, 174, 14, 6, '#ff5cf0');
     ctx.restore();
   }
 
@@ -1796,7 +1962,7 @@
     const alpha = clamp(toast.life / 0.35, 0, 1);
     ctx.save();
     ctx.globalAlpha = alpha;
-    spacedText(toast.text, W / 2, 196, 16, 4, toast.color);
+    spacedText(toast.text, W / 2, 202, 16, 4, toast.color);
     ctx.restore();
   }
 
@@ -1828,6 +1994,7 @@
     drawParticles();
     drawBombRings();
     drawAsteroids();
+    drawBoss();
     drawUfos();
     drawPowerups();
     drawBullets();
@@ -1893,6 +2060,8 @@
       }
       if (e.code === 'Digit5') {
         asteroids.length = 0;
+        boss = null;
+        bossBlasts.length = 0;
         waveDelay = 0;
         return;
       }

@@ -3,8 +3,8 @@
 Documento de trabajo. Cada paso está pensado para hacerse y probarse por separado.
 Marcar la casilla al terminar y anotar cualquier desviación del plan.
 
-- **Estado:** Fase A completada · Fase B pendiente
-- **Última actualización:** 2026-12-02
+- **Estado:** Fase A completada · Fase B completada · Fase C pendiente
+- **Última actualización:** 2026-12-03
 - **Restricciones vigentes:** vanilla JS, sin dependencias, sin build, canvas 800×600, un solo `game.js` (IIFE), funciona desde `file://`.
 
 ---
@@ -126,56 +126,56 @@ Objetivo: un hito cada 5 oleadas que cambie el ritmo y dé un objetivo claro.
 
 ## B1. Aparición y estado
 
-- [ ] Constante `BOSS` (`every: 5`, `hpBase: 70`, `hpStep: 20`, `coreR: 18`, `burstEvery: 3.5`…).
-- [ ] Objeto `boss = null`, reseteado en `initMenu()` y `startGame()`.
-- [ ] En `nextWave()`: si `wave % 5 === 0`, invocar `spawnBoss()` en lugar de la oleada normal.
-- [ ] Cambiar la condición de oleada completada a `!boss && asteroids.length === 0`.
-- [ ] El jefe no se ve afectado por el tiempo bala.
+- [x] Constante `BOSS` (`every: 5`, `hpBase: 70`, `hpStep: 20`, `coreR: 18`, `burstEvery: 3.5`…).
+- [x] Objeto `boss = null`, reseteado en `initMenu()` y `startGame()`.
+- [x] En `nextWave()`: si `wave % 5 === 0`, invocar `spawnBoss()` en lugar de la oleada normal.
+- [x] Cambiar la condición de oleada completada a `!boss && asteroids.length === 0`.
+- [x] El jefe no se ve afectado por el tiempo bala.
 
 **Criterio:** en la oleada 5 aparece el jefe, no hay oleada normal, y al morir avanza a la 6.
 
 ## B2. Combate del jefe
 
-- [ ] Movimiento lento con rebote en los bordes (sin wrap) y rotación suave.
-- [ ] Vida `70 + 20 × tier`; contacto con la nave = muerte.
-- [ ] Balas del jugador: daño ×1 al cuerpo, ×3 al núcleo.
-- [ ] Núcleo expuesto 2,5 s cada 7 s (indicador visual claro).
-- [ ] `damageBoss(amount)` con flash de daño y sin números flotantes (mantener estilo minimalista).
-- [ ] Muerte: 3 explosiones escalonadas, +2000 puntos, 2 cápsulas garantizadas y `boss = null`.
+- [x] Movimiento lento con rebote en los bordes (sin wrap) y rotación suave.
+- [x] Vida `70 + 20 × tier`; contacto con la nave = muerte.
+- [x] Balas del jugador: daño ×1 al cuerpo, ×3 al núcleo.
+- [x] Núcleo expuesto 2,5 s cada 7 s (indicador visual claro).
+- [x] `damageBoss(amount)` con flash de daño y sin números flotantes (mantener estilo minimalista).
+- [x] Muerte: 3 explosiones escalonadas, +2000 puntos, 2 cápsulas garantizadas y `boss = null`.
 
 **Criterio:** la pelea dura entre 10 y 20 s con disparo normal y se puede ganar sin recibir daño si se juega bien.
 
 ## B3. Ataques y limpieza
 
-- [ ] Ráfaga radial de 8 fragmentos (asteroides tamaño 1) cada 3,5 s, con velocidad outward.
-- [ ] Los fragmentos puntúan y pueden soltar cápsulas con la lógica existente.
-- [ ] Evitar acumulación excesiva: límite de fragmentos vivos (p. ej. 16).
-- [ ] Al morir el jugador, el jefe y sus fragmentos permanecen.
+- [x] Ráfaga radial de 8 fragmentos (asteroides tamaño 1) cada 3,5 s, con velocidad outward.
+- [x] Los fragmentos puntúan y pueden soltar cápsulas con la lógica existente.
+- [x] Evitar acumulación excesiva: límite de fragmentos vivos (p. ej. 16).
+- [x] Al morir el jugador, el jefe y sus fragmentos permanecen.
 
 **Criterio:** el jefe presiona sin llenar la pantalla; el conteo de oleada no se bloquea por fragmentos huérfanos.
 
 ## B4. HUD y aviso
 
-- [ ] Barra de vida centrada bajo `WAVE`, con nombre `CORE WARDEN` y marca del núcleo.
-- [ ] Banner de oleada especial para el jefe.
-- [ ] La barra desaparece limpiamente al morir el jefe.
+- [x] Barra de vida centrada bajo `WAVE`, con nombre `CORE WARDEN` y marca del núcleo.
+- [x] Banner de oleada especial para el jefe.
+- [x] La barra desaparece limpiamente al morir el jefe.
 
 **Criterio:** se lee la vida de un vistazo y no se solapa con SCORE, BEST, WAVE ni LIVES.
 
 ## B5. Dibujo y sonido
 
-- [ ] Cuerpo del jefe (asteroide grande con detalle), núcleo brillante pulsante.
-- [ ] Estado "agrietado" según vida restante.
-- [ ] Sonidos: aparición, daño, exposición del núcleo, muerte.
-- [ ] `damageBoss()` conectado a la bomba (cerrar el TODO de A5).
+- [x] Cuerpo del jefe (asteroide grande con detalle), núcleo brillante pulsante.
+- [x] Estado "agrietado" según vida restante.
+- [x] Sonidos: aparición, daño, exposición del núcleo, muerte.
+- [x] `damageBoss()` conectado a la bomba (cerrar el TODO de A5).
 
 **Criterio:** el estado del jefe (vida, núcleo expuesto, muerte) se entiende solo por lo visual y lo sonoro.
 
 ## B6. Cierre de la Fase B
 
-- [ ] Actualizar `README.md` con la sección del jefe.
-- [ ] Prueba: oleadas 5 y 10, muerte durante el jefe, reinicio, bomba contra el jefe.
-- [ ] Ajustar `hpBase`/`hpStep` si la pelea se siente corta o larga.
+- [x] Actualizar `README.md` con la sección del jefe.
+- [x] Prueba: oleadas 5 y 10, muerte durante el jefe, reinicio, bomba contra el jefe.
+- [x] Ajustar `hpBase`/`hpStep` si la pelea se siente corta o larga.
 
 **Definición de terminado:** el jefe es un pico de dificultad justo, no un saco de vida, y el juego vuelve a la normalidad tras él.
 
@@ -248,7 +248,8 @@ Objetivo: que las oleadas se sientan distintas sin añadir menús ni sistemas de
 | Fecha | Fase | Paso | Notas |
 |---|---|---|---|
 | 2026-12-02 | A | A1–A8 | Completada: OVNI, 4 power-ups, HUD, modo `#dev` y README. Verificado en Chrome headless sin errores. |
-| 2026-12-02 | B | B1 | Completada: Detección de oleada múltiplo de 5, invocación de jefe (`spawnBoss`), ajuste de condición de fin de oleada y atajo dev (`2`). |
+| 2026-12-02 | B | B1 | Completada: detección de oleada múltiplo de 5, invocación de jefe (`spawnBoss`), ajuste de condición de fin de oleada y atajo dev (`2`). |
+| 2026-12-03 | B | B1–B6 | Completada: jefe conectado a `update`/`render`, daño cuerpo/núcleo, ráfagas con tope de 16 (sus fragmentos estallan al morir el jefe para no bloquear la oleada), HUD con barra y marca de núcleo, dibujo agrietado y muerte escalonada. Se restauró `detonateBomb()` (se había perdido al añadir el jefe en `7af26f1`) y la bomba ahora hace 15 de daño al jefe. `hpBase 70 / hpStep 20` se mantiene: ~10-15 s de pelea con puntería normal. Verificado en Chrome headless (oleadas 5 y 10, muerte, bomba) sin errores. |
 | — | C | — | Pendiente |
 
 ## Ideas aparcadas (no implementar aún)
