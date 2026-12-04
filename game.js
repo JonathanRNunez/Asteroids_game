@@ -115,6 +115,55 @@
     },
   };
 
+  // Variants only appear from HAZARD.fromWave (phase C). Children always spawn normal.
+  const ASTEROID_VARIANTS = {
+    normal: { scoreScale: 1, splits: 0 },
+    crystal: {
+      scoreScale: 1.5,
+      splits: 3,
+      stroke: '#6ff2ff',
+      fill: 'rgba(14, 58, 70, 0.62)',
+      color: '#6ff2ff',
+    },
+    armored: {
+      scoreScale: 2,
+      hp: 2,
+      splits: 0,
+      stroke: '#c6d4e4',
+      fill: 'rgba(34, 44, 60, 0.75)',
+      color: '#c6d4e4',
+    },
+  };
+
+  // Each variant starts near 10 % on wave 3 and grows slowly, capped at 22 %.
+  const VARIANT_CHANCE = { base: 0.1, step: 0.01, max: 0.22 };
+
+  const HAZARD = {
+    fromWave: 3,
+    chance: 0.35,
+    radius: 240,
+    horizon: 26,
+    force: 300,
+    curve: 1.6,
+    duration: 18,
+    ejectGap: 46,
+    ejectSpeed: 240,
+    minFromCenter: 270,
+    minFromShip: 200,
+    particleCount: 34,
+  };
+
+  const COMET = {
+    radius: 12,
+    score: 150,
+    speed: [260, 340],
+    perWave: [1, 2],
+    firstDelay: [2, 5],
+    delay: [2.5, 5.5],
+    margin: 70,
+    trailEvery: 0.025,
+  };
+
   // ------------------------------------------------------------------- utils
   const rand = (min, max) => min + Math.random() * (max - min);
   const randInt = (min, max) => Math.floor(rand(min, max + 1));
@@ -166,6 +215,7 @@
     let ac = null;
     let noiseBuffer = null;
     let thrust = null;
+    let drone = null;
     let muted = false;
 
     function context() {
@@ -254,6 +304,36 @@
       }
     }
 
+    // Low gravitational drone while the well is alive.
+    function setHazard(on) {
+      const c = context();
+      if (!c) return;
+      if (on && !muted) {
+        if (!drone) {
+          const osc = c.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.value = 46;
+          const filter = c.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = 160;
+          const gain = c.createGain();
+          gain.gain.value = 0.05;
+          osc.connect(filter).connect(gain).connect(c.destination);
+          osc.start();
+          drone = { osc, gain };
+        }
+      } else if (drone) {
+        const dying = drone;
+        drone = null;
+        try {
+          dying.gain.setTargetAtTime(0.0001, c.currentTime, 0.12);
+          dying.osc.stop(c.currentTime + 0.5);
+        } catch (e) {
+          /* already stopped */
+        }
+      }
+    }
+
     return {
       unlock() {
         context();
@@ -317,6 +397,23 @@
         blip(150, 40, 0.8, 'sawtooth', 0.15);
         burst(0.9, 0.4, 2000, 120);
       },
+      hazardWarn() {
+        blip(190, 62, 0.55, 'sawtooth', 0.06);
+        burst(0.6, 0.09, 480, 60);
+      },
+      hazardCollapse() {
+        blip(90, 32, 0.6, 'sine', 0.08);
+        burst(0.6, 0.07, 320, 50);
+      },
+      cometWhoosh() {
+        burst(0.35, 0.05, 1200, 200);
+      },
+      hazardStart() {
+        setHazard(true);
+      },
+      hazardStop() {
+        setHazard(false);
+      },
       comboUp(level) {
         const base = 500 + level * 60;
         blip(base, base * 1.5, 0.09, 'square', 0.045);
@@ -324,7 +421,10 @@
       setThrust,
       toggleMute() {
         muted = !muted;
-        if (muted) setThrust(false);
+        if (muted) {
+          setThrust(false);
+          setHazard(false);
+        }
         return muted;
       },
       isMuted: () => muted,
@@ -343,6 +443,12 @@
   let boss = null;
   let bossBlasts = [];
   let bombRings = [];
+  let modifier = null; // null | 'gravity' | 'meteor'
+  let hazard = null;
+  let holeParticles = [];
+  let comets = [];
+  let cometTimer = 0;
+  let cometBudget = 0;
   let ufoTimer = 0;
   let killsSinceDrop = 0;
   let dropCooldown = 0;
@@ -393,13 +499,29 @@
   }
 
   // ---------------------------------------------------------------- entities
-  function makeAsteroid(x, y, size) {
+  function variantChance() {
+    if (wave < HAZARD.fromWave) return 0;
+    const steps = wave - HAZARD.fromWave;
+    return Math.min(VARIANT_CHANCE.max, VARIANT_CHANCE.base + steps * VARIANT_CHANCE.step);
+  }
+
+  function pickAsteroidVariant() {
+    const chance = variantChance();
+    if (chance <= 0) return 'normal';
+    const roll = Math.random();
+    if (roll < chance) return 'crystal';
+    if (roll < chance * 2) return 'armored';
+    return 'normal';
+  }
+
+  function makeAsteroid(x, y, size, variant) {
     const def = ASTEROID[size];
     const angle = rand(0, TAU);
     const speed = rand(def.speed[0], def.speed[1]);
     const verts = randInt(def.verts[0], def.verts[1]);
     const shape = [];
     for (let i = 0; i < verts; i++) shape.push(rand(0.74, 1.14));
+    const type = variant || pickAsteroidVariant();
     return {
       x,
       y,
@@ -411,6 +533,9 @@
       r: def.radius,
       verts,
       shape,
+      variant: type,
+      hp: type === 'armored' ? ASTEROID_VARIANTS.armored.hp : 1,
+      cracked: false,
     };
   }
 
@@ -623,6 +748,12 @@
       explode(a.x, a.y, a.r, false, ASTEROID[a.size].stroke);
       asteroids.splice(i, 1);
     }
+    for (let i = comets.length - 1; i >= 0; i--) {
+      const c = comets[i];
+      score += Math.round(COMET.score * 0.5);
+      explode(c.x, c.y, c.r + 8, true, '#ffb35c');
+      comets.splice(i, 1);
+    }
     enemyBullets.length = 0;
     if (boss) damageBoss(BOSS.bombDamage);
     shake = Math.max(shake, 10);
@@ -745,7 +876,7 @@
       for (const a of asteroids) if (a.bossFrag) live++;
       const count = Math.min(BOSS.burstCount, BOSS.burstMax - live);
       for (let i = 0; i < count; i++) {
-        const frag = makeAsteroid(boss.x, boss.y, 1);
+        const frag = makeAsteroid(boss.x, boss.y, 1, 'normal');
         const angle = (i / count) * TAU + rand(-0.1, 0.1);
         const speed = rand(BOSS.burstSpeed[0], BOSS.burstSpeed[1]);
         frag.vx = Math.cos(angle) * speed;
@@ -868,6 +999,203 @@
     }
   }
 
+  // -------------------------------------------------------- hazards / comets
+  function spawnHazard() {
+    let x = W / 2;
+    let y = H / 2;
+    for (let i = 0; i < 80; i++) {
+      x = rand(HAZARD.radius * 0.35, W - HAZARD.radius * 0.35);
+      y = rand(HAZARD.radius * 0.35, H - HAZARD.radius * 0.35);
+      const fromCenter = Math.hypot(x - W / 2, y - H / 2);
+      const fromShip = ship ? Math.hypot(x - ship.x, y - ship.y) : Infinity;
+      if (fromCenter >= HAZARD.minFromCenter && fromShip >= HAZARD.minFromShip) break;
+    }
+    hazard = { x, y, life: HAZARD.duration, angle: rand(0, TAU) };
+    holeParticles = [];
+    for (let i = 0; i < HAZARD.particleCount; i++) {
+      holeParticles.push({
+        angle: rand(0, TAU),
+        dist: rand(HAZARD.horizon + 6, HAZARD.radius * 0.95),
+        spin: rand(0.5, 1.4),
+        fall: rand(14, 34),
+        size: rand(1, 2.4),
+        alpha: rand(0.35, 0.9),
+      });
+    }
+    showToast('GRAVITY WELL', '#b48cff');
+    Sound.hazardWarn();
+    Sound.hazardStart();
+  }
+
+  function hazardPull(x, y) {
+    if (!hazard) return null;
+    const dx = hazard.x - x;
+    const dy = hazard.y - y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > HAZARD.radius || dist < 0.001) return null;
+    const falloff = 1 - dist / HAZARD.radius;
+    const accel = HAZARD.force * HAZARD.curve * falloff * falloff;
+    return { ax: (dx / dist) * accel, ay: (dy / dist) * accel, dist };
+  }
+
+  function swallowShip() {
+    if (ship.shield) {
+      ship.shield = false;
+      const angle = Math.atan2(ship.y - hazard.y, ship.x - hazard.x);
+      const dist = HAZARD.horizon + HAZARD.ejectGap;
+      ship.x = hazard.x + Math.cos(angle) * dist;
+      ship.y = hazard.y + Math.sin(angle) * dist;
+      ship.vx = Math.cos(angle) * HAZARD.ejectSpeed;
+      ship.vy = Math.sin(angle) * HAZARD.ejectSpeed;
+      ship.invuln = 1.6;
+      explode(hazard.x, hazard.y, 20, false, POWERUP.shield.color);
+      Sound.shieldBreak();
+      shake = 8;
+    } else {
+      killShip();
+    }
+  }
+
+  function updateHazard(dt, worldDt) {
+    if (!hazard) return;
+    hazard.life -= dt;
+    hazard.angle += 0.7 * dt;
+
+    for (const p of holeParticles) {
+      p.angle += p.spin * worldDt;
+      p.dist -= p.fall * worldDt;
+      if (p.dist < HAZARD.horizon + 4) {
+        p.dist = HAZARD.radius * rand(0.6, 0.95);
+        p.angle = rand(0, TAU);
+      }
+    }
+
+    if (ship && ship.alive) {
+      const pull = hazardPull(ship.x, ship.y);
+      if (pull) {
+        ship.vx += pull.ax * dt;
+        ship.vy += pull.ay * dt;
+        if (pull.dist <= HAZARD.horizon) swallowShip();
+      }
+    }
+
+    for (let i = asteroids.length - 1; i >= 0; i--) {
+      const a = asteroids[i];
+      const pull = hazardPull(a.x, a.y);
+      if (!pull) continue;
+      a.vx += pull.ax * worldDt;
+      a.vy += pull.ay * worldDt;
+      if (pull.dist <= HAZARD.horizon) {
+        explode(a.x, a.y, a.r, false, '#b48cff');
+        asteroids.splice(i, 1);
+        shake = Math.min(8, shake + 1.5);
+        Sound.explosion(a.size);
+      }
+    }
+
+    for (let i = ufos.length - 1; i >= 0; i--) {
+      const u = ufos[i];
+      const pull = hazardPull(u.x, u.y);
+      if (!pull) continue;
+      u.pullVX += pull.ax * worldDt;
+      u.pullVY += pull.ay * worldDt;
+      if (pull.dist <= HAZARD.horizon) destroyUfo(i, false);
+    }
+
+    for (let i = powerups.length - 1; i >= 0; i--) {
+      const p = powerups[i];
+      const pull = hazardPull(p.x, p.y);
+      if (!pull) continue;
+      p.vx += pull.ax * worldDt;
+      p.vy += pull.ay * worldDt;
+      if (pull.dist <= HAZARD.horizon) {
+        explode(p.x, p.y, 8, false, POWERUP[p.type].color);
+        powerups.splice(i, 1);
+      }
+    }
+
+    if (hazard.life <= 0) {
+      hazard = null;
+      holeParticles = [];
+      showToast('GRAVITY WELL COLLAPSED', '#b48cff');
+      Sound.hazardStop();
+      Sound.hazardCollapse();
+    }
+  }
+
+  function spawnComet() {
+    const speed = rand(COMET.speed[0], COMET.speed[1]);
+    const side = randInt(0, 3);
+    let x;
+    let y;
+    let angle;
+    if (side === 0) {
+      x = -30;
+      y = rand(H * 0.15, H * 0.85);
+      angle = rand(-0.3, 0.3);
+    } else if (side === 1) {
+      x = W + 30;
+      y = rand(H * 0.15, H * 0.85);
+      angle = Math.PI + rand(-0.3, 0.3);
+    } else if (side === 2) {
+      x = rand(W * 0.15, W * 0.85);
+      y = -30;
+      angle = Math.PI / 2 + rand(-0.3, 0.3);
+    } else {
+      x = rand(W * 0.15, W * 0.85);
+      y = H + 30;
+      angle = -Math.PI / 2 + rand(-0.3, 0.3);
+    }
+    comets.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      angle,
+      r: COMET.radius,
+      trail: 0,
+    });
+    Sound.cometWhoosh();
+  }
+
+  function updateComets(dt, worldDt) {
+    if (modifier === 'meteor' && cometBudget > 0 && ship.alive) {
+      cometTimer -= dt;
+      if (cometTimer <= 0) {
+        spawnComet();
+        cometBudget--;
+        cometTimer = rand(COMET.delay[0], COMET.delay[1]);
+      }
+    }
+
+    for (let i = comets.length - 1; i >= 0; i--) {
+      const c = comets[i];
+      c.x += c.vx * worldDt;
+      c.y += c.vy * worldDt;
+      const m = COMET.margin;
+      if (c.x < -m || c.x > W + m || c.y < -m || c.y > H + m) {
+        comets.splice(i, 1);
+        continue;
+      }
+
+      c.trail -= worldDt;
+      if (c.trail <= 0) {
+        c.trail = COMET.trailEvery;
+        const back = c.angle + Math.PI;
+        particles.push({
+          x: c.x + Math.cos(back) * c.r * 0.8,
+          y: c.y + Math.sin(back) * c.r * 0.8,
+          vx: Math.cos(back) * rand(20, 70) + rand(-10, 10),
+          vy: Math.sin(back) * rand(20, 70) + rand(-10, 10),
+          life: rand(0.2, 0.45),
+          maxLife: 0.45,
+          size: rand(1, 2.6),
+          color: Math.random() < 0.5 ? '#ffb35c' : '#ff6b3d',
+        });
+      }
+    }
+  }
+
   function resetUfoTimer() {
     if (wave < UFO.spawnFromWave) {
       ufoTimer = Infinity;
@@ -899,6 +1227,8 @@
       fire: 1.2,
       flash: 0,
       trail: 0,
+      pullVX: 0,
+      pullVY: 0,
     });
     showToast('HOSTILE SIGNAL', '#ff8f7a');
     Sound.ufoWarning();
@@ -913,7 +1243,10 @@
     for (let i = ufos.length - 1; i >= 0; i--) {
       const u = ufos[i];
       u.age += worldDt;
-      u.x += u.vx * worldDt;
+      u.x += (u.vx + u.pullVX) * worldDt;
+      u.baseY += u.pullVY * worldDt;
+      u.pullVX *= Math.exp(-0.7 * worldDt);
+      u.pullVY *= Math.exp(-0.7 * worldDt);
       u.y = u.baseY + Math.sin(u.age * 1.5 + u.phase) * u.amp;
       if (u.flash > 0) u.flash -= dt;
 
@@ -932,7 +1265,7 @@
         });
       }
 
-      if ((u.vx > 0 && u.x > W + 50) || (u.vx < 0 && u.x < -50)) {
+      if (u.x < -80 || u.x > W + 80 || u.y < -80 || u.y > H + 80) {
         ufos.splice(i, 1);
         ufoCooldown();
         continue;
@@ -995,6 +1328,13 @@
     boss = null;
     bossBlasts = [];
     bombRings = [];
+    modifier = null;
+    hazard = null;
+    holeParticles = [];
+    comets = [];
+    cometTimer = 0;
+    cometBudget = 0;
+    Sound.hazardStop();
     ufoTimer = 0;
     killsSinceDrop = 0;
     dropCooldown = 0;
@@ -1020,6 +1360,13 @@
     boss = null;
     bossBlasts = [];
     bombRings = [];
+    modifier = null;
+    hazard = null;
+    holeParticles = [];
+    comets = [];
+    cometTimer = 0;
+    cometBudget = 0;
+    Sound.hazardStop();
     ufoTimer = 0;
     killsSinceDrop = 0;
     dropCooldown = 0;
@@ -1038,6 +1385,13 @@
     waveBanner = 2;
     waveDelay = 1.6;
     boss = null;
+    modifier = null;
+    hazard = null;
+    holeParticles = [];
+    comets.length = 0;
+    cometTimer = 0;
+    cometBudget = 0;
+    Sound.hazardStop();
     if (wave % BOSS.every === 0) {
       spawnBoss();
     } else {
@@ -1051,6 +1405,16 @@
           y = rand(0, H);
         } while (Math.hypot(x - W / 2, y - H / 2) < 180 && ++guard < 40);
         asteroids.push(makeAsteroid(x, y, 3));
+      }
+      if (wave >= HAZARD.fromWave && Math.random() < HAZARD.chance) {
+        modifier = Math.random() < 0.5 ? 'gravity' : 'meteor';
+        if (modifier === 'gravity') {
+          spawnHazard();
+        } else {
+          cometBudget = randInt(COMET.perWave[0], COMET.perWave[1]);
+          cometTimer = rand(COMET.firstDelay[0], COMET.firstDelay[1]);
+          showToast('METEOR SHOWER', '#ffb35c');
+        }
       }
     }
     resetUfoTimer();
@@ -1116,21 +1480,37 @@
   function destroyAsteroid(index) {
     const asteroid = asteroids[index];
     const def = ASTEROID[asteroid.size];
+    const vdef = ASTEROID_VARIANTS[asteroid.variant];
     asteroids.splice(index, 1);
-    score += def.score * comboMultiplier();
+    score += Math.round(def.score * vdef.scoreScale * comboMultiplier());
     addCombo();
-    explode(asteroid.x, asteroid.y, asteroid.r, false, def.stroke);
+    explode(asteroid.x, asteroid.y, asteroid.r, false, vdef.color || def.stroke);
     shake = Math.min(8, shake + asteroid.size * 1.6);
     Sound.explosion(asteroid.size);
     maybeDropPowerup(asteroid.x, asteroid.y);
-    if (asteroid.size > 1) {
-      for (let i = 0; i < 2; i++) {
-        const child = makeAsteroid(asteroid.x, asteroid.y, asteroid.size - 1);
+    if (asteroid.size > 1 && asteroid.variant !== 'armored') {
+      const splits = asteroid.variant === 'crystal' ? vdef.splits : 2;
+      for (let i = 0; i < splits; i++) {
+        const child = makeAsteroid(asteroid.x, asteroid.y, asteroid.size - 1, 'normal');
         child.vx += asteroid.vx * 0.45;
         child.vy += asteroid.vy * 0.45;
         asteroids.push(child);
       }
     }
+  }
+
+  // Armoured rocks soak one hit and crack before breaking.
+  function hitAsteroid(index) {
+    const asteroid = asteroids[index];
+    if (asteroid.variant === 'armored' && asteroid.hp > 1) {
+      asteroid.hp--;
+      asteroid.cracked = true;
+      explode(asteroid.x, asteroid.y, asteroid.r * 0.6, false, ASTEROID_VARIANTS.armored.color);
+      shake = Math.min(6, shake + 1.2);
+      Sound.ufoHit();
+      return;
+    }
+    destroyAsteroid(index);
   }
 
   function killShip() {
@@ -1176,6 +1556,7 @@
     }
     state = 'gameover';
     enterLock = 0.9;
+    Sound.hazardStop();
     Sound.gameOver();
   }
 
@@ -1273,7 +1654,31 @@
           } else {
             bullets.splice(j, 1);
           }
-          destroyAsteroid(i);
+          hitAsteroid(i);
+          break;
+        }
+      }
+    }
+
+    for (let i = comets.length - 1; i >= 0; i--) {
+      const c = comets[i];
+      // Comets cross without wrapping, so their collisions use real distance.
+      if (ship.alive && ship.invuln <= 0 && Math.hypot(ship.x - c.x, ship.y - c.y) <= SHIP.radius + c.r) {
+        damageShip();
+        explode(c.x, c.y, c.r + 6, true, '#ffb35c');
+        comets.splice(i, 1);
+        continue;
+      }
+
+      for (let j = bullets.length - 1; j >= 0; j--) {
+        const b = bullets[j];
+        if (Math.hypot(b.x - c.x, b.y - c.y) <= 2 + c.r) {
+          bullets.splice(j, 1);
+          score += COMET.score * comboMultiplier();
+          addCombo();
+          explode(c.x, c.y, c.r + 8, true, '#ffb35c');
+          Sound.explosion(1);
+          comets.splice(i, 1);
           break;
         }
       }
@@ -1364,11 +1769,13 @@
     const worldDt = ship.buffs.slow > 0 ? dt * SLOW_SCALE : dt;
     updateShip(dt);
     updateBullets(dt);
+    updateHazard(dt, worldDt);
     updateAsteroids(worldDt);
     updateUfos(dt, worldDt);
     updateEnemyBullets(worldDt);
     updatePowerups(dt);
     updateBoss(dt);
+    updateComets(dt, worldDt);
     collide();
 
     if (fireCooldown > 0) fireCooldown -= dt;
@@ -1434,6 +1841,9 @@
     const menu = state === 'menu';
     for (const a of asteroids) {
       const def = ASTEROID[a.size];
+      const vdef = ASTEROID_VARIANTS[a.variant];
+      const stroke = a.cracked ? '#ff9a7a' : vdef.stroke || def.stroke;
+      const fill = a.cracked ? 'rgba(58, 34, 30, 0.7)' : vdef.fill || def.fill;
       around(a.x, a.y, a.r + 4, (x, y) => {
         ctx.save();
         ctx.translate(x, y);
@@ -1449,14 +1859,134 @@
           else ctx.lineTo(px, py);
         }
         ctx.closePath();
-        ctx.fillStyle = def.fill;
+        ctx.fillStyle = fill;
         ctx.fill();
-        ctx.lineWidth = menu ? 1.2 : 1.6;
-        ctx.strokeStyle = def.stroke;
+        ctx.lineWidth = menu ? 1.2 : a.variant === 'armored' ? 2.2 : 1.6;
+        ctx.strokeStyle = stroke;
         ctx.stroke();
+
+        if (a.variant === 'crystal') {
+          ctx.strokeStyle = 'rgba(120, 246, 255, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          for (let i = 0; i < 3; i++) {
+            const angle = (i / 3) * TAU + 0.5;
+            ctx.moveTo(Math.cos(angle) * a.r * 0.15, Math.sin(angle) * a.r * 0.15);
+            ctx.lineTo(Math.cos(angle) * a.r * 0.88, Math.sin(angle) * a.r * 0.88);
+          }
+          ctx.stroke();
+        } else if (a.variant === 'armored') {
+          ctx.strokeStyle = a.cracked
+            ? 'rgba(255, 154, 122, 0.8)'
+            : 'rgba(198, 212, 228, 0.55)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, a.r * 0.6, 0, TAU);
+          ctx.stroke();
+          if (a.cracked) {
+            ctx.beginPath();
+            for (let i = 0; i < 3; i++) {
+              const angle = (i / 3) * TAU + 0.4;
+              ctx.moveTo(Math.cos(angle) * a.r * 0.25, Math.sin(angle) * a.r * 0.25);
+              ctx.lineTo(Math.cos(angle + 0.18) * a.r * 0.7, Math.sin(angle + 0.18) * a.r * 0.7);
+            }
+            ctx.stroke();
+          }
+        }
         ctx.restore();
       });
     }
+  }
+
+  function drawHazard() {
+    if (!hazard) return;
+    const x = hazard.x;
+    const y = hazard.y;
+    const grad = ctx.createRadialGradient(x, y, HAZARD.horizon, x, y, HAZARD.radius);
+    grad.addColorStop(0, 'rgba(120, 80, 220, 0.26)');
+    grad.addColorStop(0.45, 'rgba(90, 60, 190, 0.08)');
+    grad.addColorStop(1, 'rgba(60, 40, 140, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, HAZARD.radius, 0, TAU);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(hazard.angle);
+    const colors = ['rgba(196, 140, 255, 0.55)', 'rgba(255, 196, 92, 0.35)', 'rgba(120, 180, 255, 0.35)'];
+    for (let i = 0; i < 3; i++) {
+      ctx.strokeStyle = colors[i];
+      ctx.lineWidth = 2 - i * 0.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, HAZARD.horizon + 10 + i * 7, i * 1.7, i * 1.7 + Math.PI * 1.15);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(220, 235, 255, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, HAZARD.horizon + 3, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of holeParticles) {
+      const px = x + Math.cos(p.angle) * p.dist;
+      const py = y + Math.sin(p.angle) * p.dist;
+      ctx.globalAlpha = p.alpha * (0.35 + 0.65 * (1 - p.dist / HAZARD.radius));
+      ctx.fillStyle = '#d9c2ff';
+      ctx.fillRect(px - p.size / 2, py - p.size / 2, p.size, p.size);
+    }
+    ctx.restore();
+
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(x, y, HAZARD.horizon, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(200, 160, 255, 0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, HAZARD.horizon + 1, 0, TAU);
+    ctx.stroke();
+  }
+
+  function drawHazardVignette() {
+    if (!hazard) return;
+    const pulse = 0.05 + 0.02 * Math.sin(time * 2.4);
+    const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.72);
+    g.addColorStop(0, 'rgba(80, 40, 140, 0)');
+    g.addColorStop(1, 'rgba(70, 30, 130, ' + (0.16 + pulse) + ')');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawComets() {
+    if (!comets.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const c of comets) {
+      const cos = Math.cos(c.angle);
+      const sin = Math.sin(c.angle);
+      ctx.strokeStyle = 'rgba(255, 150, 60, 0.35)';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(c.x - cos * 34, c.y - sin * 34);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 220, 160, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(c.x - cos * 18, c.y - sin * 18);
+      ctx.stroke();
+      ctx.fillStyle = '#fff4dd';
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 4, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawUfos() {
@@ -1953,7 +2483,13 @@
     ctx.save();
     ctx.globalAlpha = clamp(alpha, 0, 1);
     spacedText('WAVE ' + wave, W / 2, 150, 30, 8, '#cfe2ff');
-    if (wave % BOSS.every === 0) spacedText('CORE WARDEN', W / 2, 174, 14, 6, '#ff5cf0');
+    if (wave % BOSS.every === 0) {
+      spacedText('CORE WARDEN', W / 2, 174, 14, 6, '#ff5cf0');
+    } else if (modifier === 'gravity') {
+      spacedText('GRAVITY WELL', W / 2, 174, 14, 6, '#b48cff');
+    } else if (modifier === 'meteor') {
+      spacedText('METEOR SHOWER', W / 2, 174, 14, 6, '#ffb35c');
+    }
     ctx.restore();
   }
 
@@ -1993,14 +2529,18 @@
     if (shake > 0.2) ctx.translate(rand(-shake, shake), rand(-shake, shake));
     drawParticles();
     drawBombRings();
+    drawHazard();
     drawAsteroids();
     drawBoss();
+    drawComets();
     drawUfos();
     drawPowerups();
     drawBullets();
     if (ship && ship.alive) drawShip();
     drawEnemyBullets();
     ctx.restore();
+
+    drawHazardVignette();
 
     if (state === 'playing' && ship.buffs.slow > 0) {
       ctx.fillStyle = 'rgba(80, 140, 255, 0.05)';
@@ -2025,8 +2565,10 @@
     if (state === 'playing') {
       state = 'paused';
       Sound.setThrust(false);
+      Sound.hazardStop();
     } else if (state === 'paused') {
       state = 'playing';
+      if (hazard) Sound.hazardStart();
     }
   }
 
@@ -2051,7 +2593,15 @@
         return;
       }
       if (e.code === 'Digit3') {
-        showToast('HAZARD · FASE C', '#ffd479');
+        if (hazard) {
+          hazard = null;
+          holeParticles = [];
+          Sound.hazardStop();
+          showToast('GRAVITY WELL COLLAPSED', '#b48cff');
+        } else {
+          modifier = 'gravity';
+          spawnHazard();
+        }
         return;
       }
       if (e.code === 'Digit4') {
@@ -2062,6 +2612,10 @@
         asteroids.length = 0;
         boss = null;
         bossBlasts.length = 0;
+        hazard = null;
+        holeParticles = [];
+        comets.length = 0;
+        Sound.hazardStop();
         waveDelay = 0;
         return;
       }
@@ -2069,7 +2623,10 @@
 
     if (e.code === 'Enter') handleEnter();
     else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
-    else if (e.code === 'KeyM') Sound.toggleMute();
+    else if (e.code === 'KeyM') {
+      const muted = Sound.toggleMute();
+      if (!muted && state === 'playing' && hazard) Sound.hazardStart();
+    }
   });
 
   window.addEventListener('keyup', (e) => {
@@ -2080,6 +2637,7 @@
   window.addEventListener('blur', () => {
     keys.clear();
     Sound.setThrust(false);
+    Sound.hazardStop();
     if (state === 'playing') state = 'paused';
   });
 

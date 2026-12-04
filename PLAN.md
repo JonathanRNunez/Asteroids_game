@@ -3,8 +3,8 @@
 Documento de trabajo. Cada paso está pensado para hacerse y probarse por separado.
 Marcar la casilla al terminar y anotar cualquier desviación del plan.
 
-- **Estado:** Fase A completada · Fase B completada · Fase C pendiente
-- **Última actualización:** 2026-12-03
+- **Estado:** Fase A completada · Fase B completada · Fase C completada
+- **Última actualización:** 2026-12-04
 - **Restricciones vigentes:** vanilla JS, sin dependencias, sin build, canvas 800×600, un solo `game.js` (IIFE), funciona desde `file://`.
 
 ---
@@ -187,57 +187,57 @@ Objetivo: que las oleadas se sientan distintas sin añadir menús ni sistemas de
 
 ## C1. Modificadores de oleada
 
-- [ ] A partir de la oleada 3, ~35 % de probabilidad de modificador; nunca en oleada de jefe.
-- [ ] Tipos: `GRAVITY WELL` y `METEOR SHOWER` (ampliable).
-- [ ] Anuncio en el banner de oleada (subtítulo) y reset al empezar la siguiente.
-- [ ] El estado del modificador se resetea en `startGame()`.
+- [x] A partir de la oleada 3, ~35 % de probabilidad de modificador; nunca en oleada de jefe.
+- [x] Tipos: `GRAVITY WELL` y `METEOR SHOWER` (ampliable).
+- [x] Anuncio en el banner de oleada (subtítulo) y reset al empezar la siguiente.
+- [x] El estado del modificador se resetea en `startGame()`.
 
 **Criterio:** el banner dice qué modifier toca y la oleada se comporta en consecuencia.
 
 ## C2. Agujero negro: física
 
-- [ ] Constante `HAZARD`: radio de influencia 240 px, horizonte 26 px, fuerza 300, duración 18 s.
-- [ ] Atraer nave, asteroides, OVNIs y cápsulas con fuerza decreciente según la distancia.
-- [ ] El empuje de la nave (340) permite escapar hasta ~40 px del centro.
-- [ ] Dentro del horizonte: muerte; con escudo, se rompe, expulsa a la nave y da invulnerabilidad.
-- [ ] Los asteroides que caen se destruyen y cuentan para limpiar la oleada.
-- [ ] El jefe no se ve afectado.
+- [x] Constante `HAZARD`: radio de influencia 240 px, horizonte 26 px, fuerza 300, duración 18 s.
+- [x] Atraer nave, asteroides, OVNIs y cápsulas con fuerza decreciente según la distancia.
+- [x] El empuje de la nave (340) permite escapar hasta ~40 px del centro.
+- [x] Dentro del horizonte: muerte; con escudo, se rompe, expulsa a la nave y da invulnerabilidad.
+- [x] Los asteroides que caen se destruyen y cuentan para limpiar la oleada.
+- [x] El jefe no se ve afectado.
 
 **Criterio:** se puede cruzar la zona con cuidado, pero quedarse cerca mata; no se puede abusar para limpiar oleadas sin riesgo.
 
 ## C3. Agujero negro: presentación
 
-- [ ] Disco negro, anillo de acreción giratorio, arcos de lente y partículas espirales.
-- [ ] Tinte/viñeta de peligro y sonido grave de fondo mientras está activo.
-- [ ] Aviso al aparecer y al desaparecer.
+- [x] Disco negro, anillo de acreción giratorio, arcos de lente y partículas espirales.
+- [x] Tinte/viñeta de peligro y sonido grave de fondo mientras está activo.
+- [x] Aviso al aparecer y al desaparecer.
 
 **Criterio:** se identifica al instante como peligro y no se confunde con un asteroide.
 
 ## C4. Cometas
 
-- [ ] Con modificador `METEOR SHOWER`, 1–2 cometas por oleada en momentos aleatorios.
-- [ ] Cruce recto a 260–340 px/s, sin wrap, con estela de partículas.
-- [ ] Se eliminan al salir de pantalla; no generan fragmentos; 150 puntos.
-- [ ] Colisión con nave = muerte; se pueden destruir a tiros.
+- [x] Con modificador `METEOR SHOWER`, 1–2 cometas por oleada en momentos aleatorios.
+- [x] Cruce recto a 260–340 px/s, sin wrap, con estela de partículas.
+- [x] Se eliminan al salir de pantalla; no generan fragmentos; 150 puntos.
+- [x] Colisión con nave = muerte; se pueden destruir a tiros.
 
 **Criterio:** el cometa es rápido y legible, y su salida no bloquea el fin de oleada.
 
 ## C5. Variantes de asteroide
 
-- [ ] `makeAsteroid(x, y, size, variant)` con variantes `normal`, `crystal`, `armored`.
-- [ ] **Cristal**: cian, se parte en 3 fragmentos, ×1,5 puntos.
-- [ ] **Blindado**: 2 impactos, el primero agrieta, no se parte, ×2 puntos.
-- [ ] Probabilidad creciente desde la oleada 3 (~10 % cada variante).
-- [ ] Estilo visual diferenciado sin salir de la paleta actual.
+- [x] `makeAsteroid(x, y, size, variant)` con variantes `normal`, `crystal`, `armored`.
+- [x] **Cristal**: cian, se parte en 3 fragmentos, ×1,5 puntos.
+- [x] **Blindado**: 2 impactos, el primero agrieta, no se parte, ×2 puntos.
+- [x] Probabilidad creciente desde la oleada 3 (~10 % cada variante).
+- [x] Estilo visual diferenciado sin salir de la paleta actual.
 
 **Criterio:** se distingue una variante de otra y el jugador adapta el disparo (cristal = área, blindado = insistir).
 
 ## C6. Cierre de la Fase C
 
-- [ ] Actualizar `README.md`: modificadores, cometas y variantes.
-- [ ] Prueba completa de una partida larga (oleadas 1–10) en `file://` y por HTTP.
-- [ ] Revisar rendimiento: sin tirones con jefe + agujero negro + fragmentos.
-- [ ] Balance final de pesos, vida y probabilidades.
+- [x] Actualizar `README.md`: modificadores, cometas y variantes.
+- [x] Prueba completa de una partida larga (oleadas 1–10) en `file://` y por HTTP.
+- [x] Revisar rendimiento: sin tirones con jefe + agujero negro + fragmentos.
+- [x] Balance final de pesos, vida y probabilidades.
 
 **Definición de terminado:** dos partidas seguidas se sienten distintas, sin que ningún peligro haga la partida injusta.
 
@@ -250,7 +250,7 @@ Objetivo: que las oleadas se sientan distintas sin añadir menús ni sistemas de
 | 2026-12-02 | A | A1–A8 | Completada: OVNI, 4 power-ups, HUD, modo `#dev` y README. Verificado en Chrome headless sin errores. |
 | 2026-12-02 | B | B1 | Completada: detección de oleada múltiplo de 5, invocación de jefe (`spawnBoss`), ajuste de condición de fin de oleada y atajo dev (`2`). |
 | 2026-12-03 | B | B1–B6 | Completada: jefe conectado a `update`/`render`, daño cuerpo/núcleo, ráfagas con tope de 16 (sus fragmentos estallan al morir el jefe para no bloquear la oleada), HUD con barra y marca de núcleo, dibujo agrietado y muerte escalonada. Se restauró `detonateBomb()` (se había perdido al añadir el jefe en `7af26f1`) y la bomba ahora hace 15 de daño al jefe. `hpBase 70 / hpStep 20` se mantiene: ~10-15 s de pelea con puntería normal. Verificado en Chrome headless (oleadas 5 y 10, muerte, bomba) sin errores. |
-| — | C | — | Pendiente |
+| 2026-12-04 | C | C1–C6 | Completada: modificadores `GRAVITY WELL` / `METEOR SHOWER` desde la oleada 3 (35 %, nunca en jefe) con subtítulo en el banner; agujero negro con atracción de nave/asteroides/OVNIs/cápsulas, muerte en el horizonte y expulsión con escudo; cometas 1–2 por oleada con estela y 150 puntos; variantes cristal (3 fragmentos, ×1,5) y blindado (2 impactos, ×2), con probabilidad creciente del 10 % al 22 %; sonido grave y viñeta del pozo; README actualizado. La bomba también destruye cometas (50 % de puntos) para mantener la sensación de limpieza. Verificado con harness en Chrome headless: variantes, atracción, horizonte con/sin escudo, cometas, banner, jefe + pozo + cometas y 600 pasos sin errores. |
 
 ## Ideas aparcadas (no implementar aún)
 

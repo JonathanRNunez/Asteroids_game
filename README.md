@@ -35,12 +35,26 @@ Al destruir asteroides pueden aparecer cápsulas (10 % de probabilidad, con gara
 | Láser | Las balas atraviesan hasta 3 asteroides durante 8 s |
 | Tiempo bala | Asteroides y disparos enemigos al 40 % durante 6 s |
 | Imán | Atrae cápsulas cercanas durante 10 s |
-| Bomba | Limpia la pantalla al instante (sin fragmentos) |
+| Bomba | Limpia asteroides y cometas al instante (sin fragmentos) |
 | Vida extra | +1 vida (máximo 5) |
 
 ## Hostiles
 
 Desde la oleada 2 aparece un **OVNI cazador** cada cierto tiempo. Cruza la pantalla con una deriva suave, dispara a la nave y suelta una cápsula garantizada al destruirlo. Necesita 2 impactos y otorga 300 puntos (con el multiplicador de combo).
+
+## Peligros ambientales
+
+Desde la oleada 3, aproximadamente un 35 % de las oleadas trae un modificador que se anuncia en el banner (nunca en oleadas de jefe):
+
+- **GRAVITY WELL** — un pozo gravitatorio de 240 px de radio atrae nave, asteroides, OVNIs y cápsulas durante 18 s. Su disco central de 26 px mata al instante; con escudo, lo rompe y expulsa la nave con invulnerabilidad. Los asteroides que caen cuentan para limpiar la oleada y el jefe no se ve afectado.
+- **METEOR SHOWER** — 1–2 cometas cruzan la pantalla a 260–340 px/s en momentos aleatorios. Dejan estela de partículas, no se parten, valen 150 puntos y matan al impactar en la nave. Se pueden destruir a tiros o con la bomba.
+
+## Variantes de asteroide
+
+Desde la oleada 3 aparecen variantes con probabilidad creciente (empieza en ~10 % cada una y sube con la oleada hasta un tope). Los fragmentos que generan vuelven a ser normales.
+
+- **Cristal** (cian): se parte en 3 fragmentos y otorga ×1,5 puntos.
+- **Blindado** (gris): necesita 2 impactos, el primero lo agrieta, no se parte y otorga ×2 puntos.
 
 ## Jefe: CORE WARDEN
 
@@ -60,10 +74,12 @@ Encadena destrucciones para subir el multiplicador (x2, x3, x4, x5). La racha se
 ## Detalles
 
 - Canvas lógico de **800×600**, escalado responsivamente por CSS sin deformarse.
-- Física con inercia, wrap-around en los bordes y asteroides que se parten en dos.
+- Física con inercia, wrap-around en los bordes y asteroides que se parten en dos (en tres si son de cristal).
 - Oleadas progresivas, 3 vidas, invulnerabilidad tras reaparecer y récord en `localStorage`.
 - OVNI cazador con disparo dirigido desde la oleada 2.
 - Jefe CORE WARDEN cada 5 oleadas, con núcleo expuesto intermitente.
+- Modificadores de oleada desde la oleada 3: GRAVITY WELL y METEOR SHOWER.
+- Variantes de asteroide cristal y blindado desde la oleada 3.
 - Sonido sintetizado con Web Audio API: no hay archivos de audio.
-- Modo de pruebas: abre `index.html#dev` y, durante la partida, usa `1` (OVNI), `2` (jefe), `4` (cápsula aleatoria) y `5` (saltar oleada). `3` queda reservado para los peligros ambientales.
+- Modo de pruebas: abre `index.html#dev` y, durante la partida, usa `1` (OVNI), `2` (jefe), `3` (agujero negro), `4` (cápsula aleatoria) y `5` (saltar oleada).
 - Licencia GPL-3.0 (ver `LICENSE`).
